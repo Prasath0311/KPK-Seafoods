@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/StoreContext";
-import { resolveAssetUrl } from "../utils/assetUrl";
+import { applyImageFallback, resolveAssetUrl } from "../utils/assetUrl";
 
 function SwimmingFishMiniSvg() {
   return (
@@ -129,7 +129,12 @@ export default function Header() {
                 className="navbar-brand-link d-inline-flex align-items-center gap-2 text-decoration-none"
                 aria-label={`${brand.name || "MarinaMarket"} Home`}
               >
-                <img src={logoSrc} alt="K.P.K Sea Foods Logo" className="brand-logo-img" />
+                <img
+                  src={logoSrc}
+                  alt="K.P.K Sea Foods Logo"
+                  className="brand-logo-img"
+                  onError={(e) => applyImageFallback(e, "/assets/images/kpk-logo.webp")}
+                />
                 <span className="d-flex flex-column">
                   <span className="brand-title">{brand.name || "MarinaMarket"}</span>
                   <span className="brand-subtitle">{brand.subname || "Fish Market"}</span>

@@ -66,12 +66,14 @@ export default function SeafoodLifestyleSection() {
   const waterWrapRef = useRef(null);
   const svgRef = useRef(null);
   const guidePathRef = useRef(null);
+  const altGuidePathRef = useRef(null);
   const braidPathRef = useRef(null);
   const haloPathRef = useRef(null);
   const streamPathRef = useRef(null);
   const shimmerPathRef = useRef(null);
   const clipRectRef = useRef(null);
   const swimRef = useRef(null);
+  const fishRef = useRef(null);
   const stepRefs = useRef([]);
   const nodeRefs = useRef([]);
 
@@ -162,6 +164,24 @@ export default function SeafoodLifestyleSection() {
         )}px, 0) translate(-50%, -50%) rotate(${angleDeg.toFixed(1)}deg)`;
       }
 
+      if (fishRef.current) {
+        const showFish = drawnLen >= 42;
+        fishRef.current.style.opacity = showFish ? "1" : "0";
+        const fishLen = Math.max(0, drawnLen * 0.54);
+        const fPt = pathEl.getPointAtLength(fishLen);
+        const fEps = 3;
+        const fAhead =
+          fishLen + fEps <= totalLen ? pathEl.getPointAtLength(fishLen + fEps) : fPt;
+        const fBehind =
+          fishLen + fEps <= totalLen ? fPt : pathEl.getPointAtLength(Math.max(0, fishLen - fEps));
+        const fishAngle =
+          ((Math.atan2(fAhead.y - fBehind.y, fAhead.x - fBehind.x) * 180) / Math.PI - 90) * 0.38;
+
+        fishRef.current.style.transform = `translate3d(${fPt.x.toFixed(1)}px, ${fPt.y.toFixed(
+          1
+        )}px, 0) translate(-50%, -50%) rotate(${fishAngle.toFixed(1)}deg)`;
+      }
+
       const nodeYs = nodeOffsetsRef.current;
       nodeRefs.current.forEach((node, idx) => {
         if (!node) return;
@@ -243,6 +263,9 @@ export default function SeafoodLifestyleSection() {
       });
       if (braidPathRef.current) {
         braidPathRef.current.setAttribute("d", braidD);
+      }
+      if (altGuidePathRef.current) {
+        altGuidePathRef.current.setAttribute("d", braidD);
       }
 
       if (streamPathRef.current) {
@@ -365,6 +388,13 @@ export default function SeafoodLifestyleSection() {
                 </clipPath>
               </defs>
 
+              {/* Subtle complementary dashed wave ribbon alongside main stream */}
+              <path
+                ref={altGuidePathRef}
+                className="lifestyle-water-guide lifestyle-water-guide--alt"
+                fill="none"
+              />
+
               {/* Unscrolled dashed gold stream path ahead */}
               <path ref={guidePathRef} className="lifestyle-water-guide" fill="none" />
 
@@ -411,6 +441,57 @@ export default function SeafoodLifestyleSection() {
                 </circle>
               </g>
             </svg>
+
+            <span className="lifestyle-fish-buddy" ref={fishRef} aria-hidden="true">
+              <span className="lifestyle-fish-sway">
+                <svg viewBox="0 0 64 64" width="26" height="26" xmlns="http://www.w3.org/2000/svg">
+                  <defs>
+                    <radialGradient id="lifestyleBuddyFishGrad" cx="38%" cy="32%" r="68%">
+                      <stop offset="0%" stopColor="#F87171" />
+                      <stop offset="55%" stopColor="#B91C1C" />
+                      <stop offset="100%" stopColor="#6E1010" />
+                    </radialGradient>
+                  </defs>
+                  <path
+                    d="M26 48 L15 61 L32 54 L49 61 L38 48 Z"
+                    fill="#E5B95C"
+                    stroke="#18120B"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M27 12 C29 3, 35 3, 37 12 Z"
+                    fill="#F0C975"
+                    stroke="#18120B"
+                    strokeWidth="1.8"
+                  />
+                  <ellipse
+                    cx="32"
+                    cy="31"
+                    rx="18"
+                    ry="20"
+                    fill="url(#lifestyleBuddyFishGrad)"
+                    stroke="#18120B"
+                    strokeWidth="2"
+                  />
+                  <ellipse cx="32" cy="36" rx="12" ry="12" fill="#FFF3DA" opacity="0.95" />
+                  <path d="M14 29 C5 25, 4 34, 14 36 Z" fill="#E5B95C" stroke="#18120B" strokeWidth="1.7" />
+                  <path d="M50 29 C59 25, 60 34, 50 36 Z" fill="#E5B95C" stroke="#18120B" strokeWidth="1.7" />
+                  <circle cx="25.5" cy="24" r="4.2" fill="#FFFFFF" stroke="#18120B" strokeWidth="1.5" />
+                  <circle cx="25.5" cy="24.2" r="2.2" fill="#0B0E12" />
+                  <circle cx="24.7" cy="23.2" r="0.9" fill="#FFFFFF" />
+                  <circle cx="38.5" cy="24" r="4.2" fill="#FFFFFF" stroke="#18120B" strokeWidth="1.5" />
+                  <circle cx="38.5" cy="24.2" r="2.2" fill="#0B0E12" />
+                  <circle cx="37.7" cy="23.2" r="0.9" fill="#FFFFFF" />
+                  <ellipse cx="19" cy="29.5" rx="2.4" ry="1.4" fill="#F0C975" opacity="0.88" />
+                  <ellipse cx="45" cy="29.5" rx="2.4" ry="1.4" fill="#F0C975" opacity="0.88" />
+                  <path d="M24 31 Q32 39 40 31 Z" fill="#18120B" />
+                  <path d="M27.5 33.5 Q32 36.5 36.5 33.5 C35 35.8 29 35.8 27.5 33.5 Z" fill="#F87171" />
+                </svg>
+              </span>
+              <span className="lifestyle-fish-bubble lifestyle-fish-bubble--a" />
+              <span className="lifestyle-fish-bubble lifestyle-fish-bubble--b" />
+            </span>
 
             <span className="lifestyle-swim-marker" ref={swimRef}>
               <span className="lifestyle-swim-bob">

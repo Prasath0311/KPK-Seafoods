@@ -1,7 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/StoreContext";
-import { resolveAssetUrl } from "../utils/assetUrl";
+import { applyImageFallback, resolveAssetUrl } from "../utils/assetUrl";
 
 export default function Footer() {
   const { storefront, activePage } = useStore();
@@ -86,7 +86,12 @@ export default function Footer() {
             <div className="row g-4 pb-4">
               <div className="col-12 col-sm-6 col-lg-4 footer-brand">
                 <Link to="/home" className="d-inline-flex align-items-center gap-2 text-decoration-none">
-                  <img src={logoSrc} alt="K.P.K Sea Foods Logo" className="brand-logo-img" />
+                  <img
+                    src={logoSrc}
+                    alt="K.P.K Sea Foods Logo"
+                    className="brand-logo-img"
+                    onError={(e) => applyImageFallback(e, "/assets/images/kpk-logo.webp")}
+                  />
                   <span className="d-flex flex-column">
                     <span className="brand-title">{brand.name || "MarinaMarket"}</span>
                     <span className="brand-subtitle">{brand.subname || "Fish Market"}</span>

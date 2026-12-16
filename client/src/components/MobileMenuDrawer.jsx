@@ -1,7 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/StoreContext";
-import { resolveAssetUrl } from "../utils/assetUrl";
+import { applyImageFallback, resolveAssetUrl } from "../utils/assetUrl";
 
 const NAV_ITEMS = [
   { to: "/home", key: "home", label: "Home" },
@@ -43,7 +43,12 @@ export default function MobileMenuDrawer() {
       >
         <div className="offcanvas-header bg-white border-bottom py-3">
           <div className="d-flex align-items-center gap-2" id="mobileMenuLabel">
-            <img src={logoSrc} alt="K.P.K Sea Foods Logo" className="brand-logo-img" />
+            <img
+              src={logoSrc}
+              alt="K.P.K Sea Foods Logo"
+              className="brand-logo-img"
+              onError={(e) => applyImageFallback(e, "/assets/images/kpk-logo.webp")}
+            />
             <div className="d-flex flex-column">
               <span className="brand-title">{brand.name || "MarinaMarket"}</span>
               <span className="brand-subtitle">{brand.subname || "Fish Market"}</span>

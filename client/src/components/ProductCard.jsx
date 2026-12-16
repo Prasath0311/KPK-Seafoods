@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/StoreContext";
-import { resolveAssetUrl } from "../utils/assetUrl";
+import { getFallbackImage } from "../data/defaultStorefront";
+import { applyImageFallback, resolveAssetUrl } from "../utils/assetUrl";
 
 export default function ProductCard({ product, extraClass = "reveal-stagger" }) {
   const { cart, wishlist, addToCart, toggleWishlist } = useStore();
@@ -64,7 +65,12 @@ export default function ProductCard({ product, extraClass = "reveal-stagger" }) 
           className="product-thumb mb-2 text-decoration-none"
           aria-label={`View full details for ${product.name}`}
         >
-          <img src={resolveAssetUrl(product.image)} alt={product.name} loading="lazy" />
+          <img
+            src={resolveAssetUrl(product.image || getFallbackImage(product, "product"))}
+            alt={product.name}
+            loading="lazy"
+            onError={(e) => applyImageFallback(e, getFallbackImage(product, "product"))}
+          />
         </Link>
 
         <div className="px-1 pb-1 d-flex flex-column flex-grow-1">

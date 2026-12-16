@@ -2,8 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import ProductCard from "../components/ProductCard";
 import { useStore } from "../context/StoreContext";
+import { getFallbackImage } from "../data/defaultStorefront";
 import { bind3DTilt, refreshScrollReveals } from "../utils/animations";
-import { resolveAssetUrl } from "../utils/assetUrl";
+import { applyImageFallback, resolveAssetUrl } from "../utils/assetUrl";
 
 export default function ProductDetailPage() {
   const { storefront, cart, wishlist, addToCart, toggleWishlist, openCart } = useStore();
@@ -48,10 +49,11 @@ export default function ProductDetailPage() {
   }
 
   const catObj = categories.find((c) => c.id === product.category);
+  const fallbackProductImg = getFallbackImage(product, "product");
   const productImages =
     Array.isArray(product.images) && product.images.length
       ? product.images.slice(0, 3)
-      : [product.image];
+      : [product.image || fallbackProductImg];
 
   const mediaItems = productImages.map((src, i) => ({
     type: "image",
@@ -177,10 +179,12 @@ export default function ProductDetailPage() {
                     />
                   ) : (
                     <img
-                      src={activeMedia.src}
+                      key={activeMedia.src}
+                      src={activeMedia.src || resolveAssetUrl(fallbackProductImg)}
                       alt={product.name}
                       id="detailMainImg"
                       className="detail-main-img mx-auto d-block"
+                      onError={(e) => applyImageFallback(e, fallbackProductImg)}
                     />
                   )}
                 </div>
@@ -212,7 +216,11 @@ export default function ProductDetailPage() {
                           aria-label={m.label}
                           onClick={() => handleMediaClick(idx)}
                         >
-                          <img src={m.src} alt={m.label} />
+                          <img
+                            src={m.src || resolveAssetUrl(fallbackProductImg)}
+                            alt={m.label}
+                            onError={(e) => applyImageFallback(e, fallbackProductImg)}
+                          />
                         </button>
                       )
                     )}

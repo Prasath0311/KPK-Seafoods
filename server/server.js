@@ -4,7 +4,7 @@ require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
 
 const express = require("express");
 const cors = require("cors");
-const { connectDB, disconnectDB } = require("./config/db");
+const { connectDB, disconnectDB, query } = require("./config/db");
 const { seedIfEmpty } = require("./seed/seedRunner");
 const { uploadsDir } = require("./middleware/upload");
 
@@ -24,6 +24,26 @@ const adminUsersRoutes = require("./routes/adminUsersRoutes");
 
 const app = express();
 
+let readyPromise = null;
+function ensureServerReady() {
+  if (!readyPromise) {
+    readyPromise = (async () => {
+      await connectDB();
+      const check = await query(
+        "SELECT (SELECT COUNT(*)::int FROM categories) AS cats, (SELECT COUNT(*)::int FROM products) AS prods"
+      );
+      const counts = check.rows[0] || {};
+      if (!counts.cats && !counts.prods) {
+        await seedIfEmpty();
+      }
+    })().catch((err) => {
+      readyPromise = null;
+      throw err;
+    });
+  }
+  return readyPromise;
+}
+
 app.use(
   cors({
     origin: true,
@@ -39,6 +59,19 @@ if (fs.existsSync(uploadsDir)) {
 
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true, service: "MarinaMarket-MERN-API" });
+});
+
+app.use("/api", async (req, _res, next) => {
+  if (req.path === "/health") return next();
+  try {
+    await ensureServerReady();
+    return next();
+  } catch (err) {
+    if (req.path === "/storefront" || req.path.startsWith("/storefront/")) {
+      return next();
+    }
+    return next(err);
+  }
 });
 
 app.use("/api/media", mediaRoutes);
@@ -63,6 +96,15 @@ if (fs.existsSync(clientDistDir)) {
       return next();
     }
     return res.sendFile(path.join(clientDistDir, "index.html"));
+  });
+} else {
+  app.get("/", (_req, res) => {
+    res.json({
+      ok: true,
+      service: "MarinaMarket-MERN-API",
+      health: "/api/health",
+      storefront: "/api/storefront"
+    });
   });
 }
 
@@ -99,4 +141,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, startServer };
+module.exports = app;

@@ -4257,6 +4257,14 @@ body.saas-admin-body {
   animation: lifestyleGuideDrift 2.6s linear infinite;
 }
 
+.lifestyle-water-guide--alt {
+  stroke: rgba(212, 164, 72, 0.28);
+  stroke-width: 1.6px;
+  stroke-dasharray: 4 9;
+  animation-duration: 3.4s;
+  animation-direction: reverse;
+}
+
 @keyframes lifestyleGuideDrift {
   from {
     stroke-dashoffset: 26;
@@ -4337,6 +4345,79 @@ body.saas-admin-body {
   animation: lifestyleMarkerBob 1.9s ease-in-out infinite;
 }
 
+.lifestyle-fish-buddy {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translate3d(0, 0, 0) translate(-50%, -50%);
+  will-change: transform, opacity;
+  transition: opacity 0.35s ease;
+  z-index: 4;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 6px rgba(104, 13, 25, 0.24));
+}
+
+.lifestyle-fish-sway {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: lifestyleFishSway 2.2s ease-in-out infinite;
+}
+
+.lifestyle-fish-bubble {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff8e6 0%, #f0c975 72%, rgba(212, 164, 72, 0.3) 100%);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.lifestyle-fish-bubble--a {
+  width: 5px;
+  height: 5px;
+  top: -4px;
+  right: -6px;
+  animation: lifestyleBubbleFloat 2.1s ease-out infinite;
+}
+
+.lifestyle-fish-bubble--b {
+  width: 3.5px;
+  height: 3.5px;
+  top: -8px;
+  right: -12px;
+  animation: lifestyleBubbleFloat 2.1s ease-out 0.85s infinite;
+}
+
+@keyframes lifestyleFishSway {
+  0%,
+  100% {
+    transform: translateY(-1.5px) rotate(-5deg) scale(1);
+  }
+  50% {
+    transform: translateY(1.5px) rotate(5deg) scale(1.06);
+  }
+}
+
+@keyframes lifestyleBubbleFloat {
+  0% {
+    transform: translate(0, 4px) scale(0.6);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(6px, -11px) scale(1.1);
+    opacity: 0;
+  }
+}
+
 @keyframes lifestyleMarkerBob {
   0%,
   100% {
@@ -4382,6 +4463,7 @@ body.saas-admin-body {
   background: linear-gradient(135deg, var(--crimson) 0%, var(--crimson-dark) 100%);
   border-color: var(--gold-bright);
   color: #ffffff;
+  box-shadow: 0 0 0 4px rgba(240, 201, 117, 0.28), 0 4px 12px rgba(104, 13, 25, 0.24);
 }
 
 .lifestyle-step-node.is-pulse {
@@ -4629,6 +4711,8 @@ body.saas-admin-body {
   .lifestyle-water-braid,
   .lifestyle-water-guide,
   .lifestyle-swim-bob,
+  .lifestyle-fish-sway,
+  .lifestyle-fish-bubble,
   .lifestyle-step-node.is-pulse::after,
   .lifestyle-step-row.is-current .lifestyle-photo,
   .lifestyle-step-row.is-current .lifestyle-step-dot {

@@ -1,4 +1,4 @@
-const API_BASE = "/api";
+import { API_BASE } from "../utils/assetUrl";
 
 export const TOKEN_KEY = "oceanfresh_auth_token_v1";
 export const ADMIN_TOKEN_KEY = "kpk_admin_token_v1";
@@ -51,7 +51,14 @@ async function request(path, options = {}) {
     body: body ? (isFormData ? body : JSON.stringify(body)) : undefined
   });
 
+  const contentType = (res.headers.get("content-type") || "").toLowerCase();
   const text = await res.text();
+  if (!contentType.includes("application/json") && /^\s*<!doctype|^\s*<html/i.test(text)) {
+    const err = new Error("Backend API endpoint unreachable (received HTML instead of JSON)");
+    err.status = res.status || 502;
+    throw err;
+  }
+
   let data = null;
   try {
     data = text ? JSON.parse(text) : null;
