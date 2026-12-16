@@ -67,9 +67,6 @@ app.use("/api", async (req, _res, next) => {
     await ensureServerReady();
     return next();
   } catch (err) {
-    if (req.path === "/storefront" || req.path.startsWith("/storefront/")) {
-      return next();
-    }
     return next(err);
   }
 });

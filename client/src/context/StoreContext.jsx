@@ -1,13 +1,30 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { api, getAdminToken, getAuthToken, setAdminToken, setAuthToken } from "../api/client";
-import { resolveStorefrontWithFallback } from "../data/defaultStorefront";
 import { animateCatchToCart } from "../utils/animations";
 
 const CART_KEY = "oceanfresh_cart_v1";
 const WISHLIST_KEY = "oceanfresh_wishlist_v1";
 const USER_KEY = "oceanfresh_user_v1";
 const ADMIN_SESSION_KEY = "kpk_admin_session_v1";
+
+const FALLBACK_BRAND = {
+  name: "MarinaMarket",
+  subname: "Fish Market",
+  tagline: "Fresh. Healthy. Delicious.",
+  logo: "/assets/images/kpk-logo.webp",
+  phone: "+91 86086 08292",
+  email: "support@MarinaMarket.in",
+  address: "89/20, Arunachallam St, Chintadripet, Chennai, Greater Chennai, Tamil Nadu 600002",
+  whatsappNumber: "918608608292",
+  freeDeliveryMin: 499
+};
+
+const FALLBACK_TICKER = [
+  "Free Home Delivery above ₹499",
+  "Fresh & Hygienic Seafood",
+  "100% Quality Guarantee"
+];
 
 function readInitialCart() {
   try {
@@ -56,7 +73,17 @@ const StoreContext = createContext(null);
 export function StoreProvider({ children }) {
   const location = useLocation();
 
-  const [storefront, setStorefront] = useState(() => resolveStorefrontWithFallback(null));
+  const [storefront, setStorefront] = useState({
+    brand: FALLBACK_BRAND,
+    tickerSlides: FALLBACK_TICKER,
+    categories: [],
+    products: [],
+    varieties: [],
+    testimonials: [],
+    userReviews: [],
+    defaultTestimonials: [],
+    blogPosts: []
+  });
   const [loadingStorefront, setLoadingStorefront] = useState(true);
 
   const [cart, setCart] = useState(readInitialCart);
@@ -75,14 +102,22 @@ export function StoreProvider({ children }) {
   const reloadStorefront = useCallback(async () => {
     try {
       const data = await api.getStorefront();
-      setStorefront(resolveStorefrontWithFallback(data));
+      setStorefront({
+        brand: data.brand || FALLBACK_BRAND,
+        tickerSlides:
+          Array.isArray(data.tickerSlides) && data.tickerSlides.length
+            ? data.tickerSlides
+            : FALLBACK_TICKER,
+        categories: Array.isArray(data.categories) ? data.categories : [],
+        products: Array.isArray(data.products) ? data.products : [],
+        varieties: Array.isArray(data.varieties) ? data.varieties : [],
+        testimonials: Array.isArray(data.testimonials) ? data.testimonials : [],
+        userReviews: Array.isArray(data.userReviews) ? data.userReviews : [],
+        defaultTestimonials: Array.isArray(data.defaultTestimonials) ? data.defaultTestimonials : [],
+        blogPosts: Array.isArray(data.blogPosts) ? data.blogPosts : []
+      });
     } catch (err) {
-      console.warn("[Storefront] Using built-in default storefront data:", err.message || err);
-      setStorefront((prev) =>
-        prev && Array.isArray(prev.products) && prev.products.length
-          ? prev
-          : resolveStorefrontWithFallback(null)
-      );
+      console.error("[Storefront] Load error:", err);
     } finally {
       setLoadingStorefront(false);
     }

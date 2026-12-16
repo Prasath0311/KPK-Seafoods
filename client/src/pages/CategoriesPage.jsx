@@ -1,9 +1,8 @@
 import React, { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/StoreContext";
-import { getFallbackImage } from "../data/defaultStorefront";
 import { bind3DTilt, refreshScrollReveals } from "../utils/animations";
-import { applyImageFallback, resolveAssetUrl } from "../utils/assetUrl";
+import { resolveAssetUrl } from "../utils/assetUrl";
 
 export default function CategoriesPage() {
   const { storefront } = useStore();
@@ -40,12 +39,7 @@ export default function CategoriesPage() {
                   <div className="row align-items-center g-3">
                     <div className="col-12 col-sm-5">
                       <div className="category-thumb mb-0">
-                        <img
-                          src={resolveAssetUrl(c.image || getFallbackImage(c, "category"))}
-                          alt={c.name}
-                          loading="lazy"
-                          onError={(e) => applyImageFallback(e, getFallbackImage(c, "category"))}
-                        />
+                        <img src={resolveAssetUrl(c.image || "/assets/images/fish-king.webp")} alt={c.name} loading="lazy" />
                       </div>
                     </div>
                     <div className="col-12 col-sm-7">
@@ -94,12 +88,7 @@ export default function CategoriesPage() {
               <div key={v.id} className="col reveal-stagger">
                 <Link to={v.link} className="variety-card card-3d h-100 d-flex flex-column overflow-hidden">
                   <div className="variety-thumb">
-                    <img
-                      src={resolveAssetUrl(v.image || getFallbackImage(v, "variety"))}
-                      alt={v.name}
-                      loading="lazy"
-                      onError={(e) => applyImageFallback(e, getFallbackImage(v, "variety"))}
-                    />
+                    <img src={resolveAssetUrl(v.image)} alt={v.name} loading="lazy" />
                   </div>
                   <div className="p-3 bg-white d-flex align-items-center justify-content-between gap-2 mt-auto">
                     <span className="fw-bold" style={{ fontSize: "0.9rem", color: "var(--obsidian)" }}>

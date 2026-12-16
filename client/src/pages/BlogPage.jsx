@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/StoreContext";
-import { getFallbackImage } from "../data/defaultStorefront";
 import { bind3DTilt, refreshScrollReveals } from "../utils/animations";
-import { applyImageFallback, resolveAssetUrl } from "../utils/assetUrl";
+import { resolveAssetUrl } from "../utils/assetUrl";
 
 export default function BlogPage() {
   const { storefront } = useStore();
@@ -74,12 +73,7 @@ export default function BlogPage() {
               <div key={b.id} className="col reveal-stagger">
                 <article className="surface-card card-3d h-100 p-3 p-sm-4 d-flex flex-column">
                   <div className="product-thumb mb-3" style={{ height: "210px" }}>
-                    <img
-                      src={resolveAssetUrl(b.image || getFallbackImage(b, "blog"))}
-                      alt={b.title}
-                      loading="lazy"
-                      onError={(e) => applyImageFallback(e, getFallbackImage(b, "blog"))}
-                    />
+                    <img src={resolveAssetUrl(b.image)} alt={b.title} loading="lazy" />
                   </div>
                   <div className="d-flex align-items-center justify-content-between small mb-2">
                     <span
@@ -148,11 +142,10 @@ export default function BlogPage() {
                 <div className="modal-body p-4">
                   <img
                     id="modalPostImg"
-                    src={resolveAssetUrl(selectedPost.image || getFallbackImage(selectedPost, "blog"))}
+                    src={resolveAssetUrl(selectedPost.image)}
                     alt={selectedPost.title}
                     className="img-fluid rounded-4 mb-3 w-100"
                     style={{ maxHeight: "280px", objectFit: "contain", background: "var(--cream-card)" }}
-                    onError={(e) => applyImageFallback(e, getFallbackImage(selectedPost, "blog"))}
                   />
                   <h3 className="fw-bold mb-2" id="modalPostTitle" style={{ color: "var(--obsidian)" }}>
                     {selectedPost.title}

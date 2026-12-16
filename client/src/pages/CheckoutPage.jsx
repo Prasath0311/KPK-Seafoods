@@ -2,9 +2,8 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { useStore } from "../context/StoreContext";
-import { getFallbackImage } from "../data/defaultStorefront";
 import { bind3DTilt, refreshScrollReveals } from "../utils/animations";
-import { applyImageFallback, resolveAssetUrl } from "../utils/assetUrl";
+import { resolveAssetUrl } from "../utils/assetUrl";
 
 export default function CheckoutPage() {
   const { storefront, cart, user, clearCart, showToast } = useStore();
@@ -305,10 +304,9 @@ export default function CheckoutPage() {
                         <div key={p.id} className="d-flex align-items-center justify-content-between gap-2 p-2 rounded-3 border bg-white">
                           <div className="d-flex align-items-center gap-2">
                             <img
-                              src={resolveAssetUrl(p.image || getFallbackImage(p, "product"))}
+                              src={resolveAssetUrl(p.image)}
                               alt={p.name}
                               style={{ width: "48px", height: "38px", objectFit: "contain", mixBlendMode: "multiply" }}
-                              onError={(e) => applyImageFallback(e, getFallbackImage(p, "product"))}
                             />
                             <div>
                               <div className="fw-semibold small" style={{ color: "var(--obsidian)" }}>

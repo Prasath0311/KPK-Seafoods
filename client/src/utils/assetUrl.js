@@ -27,14 +27,3 @@ export function isUploadedMediaUrl(url) {
   const s = url.trim();
   return s.startsWith("/api/media/") || s.startsWith("/uploads/");
 }
-
-/** Swap a broken image URL to a reliable built-in static image without looping. */
-export function applyImageFallback(event, fallbackUrl = "/assets/images/fish-king.webp") {
-  const img = event && event.currentTarget;
-  if (!img) return;
-  const resolved = resolveAssetUrl(fallbackUrl || "/assets/images/fish-king.webp");
-  const current = img.getAttribute("src") || "";
-  if (current === resolved || img.dataset.fallbackSrc === resolved) return;
-  img.dataset.fallbackSrc = resolved;
-  img.src = resolved;
-}

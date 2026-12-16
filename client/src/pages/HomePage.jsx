@@ -4,9 +4,8 @@ import { api } from "../api/client";
 import ProductCard from "../components/ProductCard";
 import SeafoodLifestyleSection from "../components/SeafoodLifestyleSection";
 import { useStore } from "../context/StoreContext";
-import { getFallbackImage } from "../data/defaultStorefront";
 import { bind3DTilt, refreshScrollReveals } from "../utils/animations";
-import { applyImageFallback, resolveAssetUrl } from "../utils/assetUrl";
+import { resolveAssetUrl } from "../utils/assetUrl";
 
 export default function HomePage() {
   const { storefront, user, reloadStorefront, showToast } = useStore();
@@ -189,12 +188,7 @@ export default function HomePage() {
                     className="category-card card-3d h-100 p-2 pb-3 d-flex flex-column align-items-center text-center"
                   >
                     <div className="category-thumb mb-2">
-                      <img
-                        src={resolveAssetUrl(c.image || getFallbackImage(c, "category"))}
-                        alt={c.name}
-                        loading="lazy"
-                        onError={(e) => applyImageFallback(e, getFallbackImage(c, "category"))}
-                      />
+                      <img src={resolveAssetUrl(c.image || "/assets/images/fish-king.webp")} alt={c.name} loading="lazy" />
                     </div>
                     <span className="fw-semibold" style={{ fontSize: "0.88rem", color: "var(--obsidian)" }}>
                       {c.name}
@@ -286,12 +280,7 @@ export default function HomePage() {
                     <div key={`${t._id || t.name}-${idx}`} className="col">
                       <article className="testimonial-card card-3d h-100 p-3 d-flex align-items-center gap-3">
                         {t.avatar ? (
-                          <img
-                            src={resolveAssetUrl(t.avatar)}
-                            alt={t.name}
-                            className="testimonial-avatar"
-                            onError={(e) => applyImageFallback(e, "/assets/images/avatar-priya.webp")}
-                          />
+                          <img src={resolveAssetUrl(t.avatar)} alt={t.name} className="testimonial-avatar" />
                         ) : (
                           <div className="testimonial-initial-avatar">
                             {(t.name || "M").trim().charAt(0).toUpperCase()}
@@ -441,12 +430,7 @@ export default function HomePage() {
                 <div key={v.id} className="col reveal-stagger">
                   <Link to={v.link} className="variety-card card-3d h-100 d-flex flex-column overflow-hidden">
                     <div className="variety-thumb">
-                      <img
-                        src={resolveAssetUrl(v.image || getFallbackImage(v, "variety"))}
-                        alt={v.name}
-                        loading="lazy"
-                        onError={(e) => applyImageFallback(e, getFallbackImage(v, "variety"))}
-                      />
+                      <img src={resolveAssetUrl(v.image)} alt={v.name} loading="lazy" />
                     </div>
                     <div className="p-3 bg-white d-flex align-items-center justify-content-between gap-2 mt-auto">
                       <span className="fw-bold" style={{ fontSize: "0.9rem", color: "var(--obsidian)" }}>

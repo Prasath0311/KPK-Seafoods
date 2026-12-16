@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/StoreContext";
-import { getFallbackImage } from "../data/defaultStorefront";
-import { applyImageFallback, resolveAssetUrl } from "../utils/assetUrl";
+import { resolveAssetUrl } from "../utils/assetUrl";
 
 export default function SearchModal() {
   const { storefront, isSearchOpen, setIsSearchOpen, addToCart } = useStore();
@@ -87,10 +86,9 @@ export default function SearchModal() {
                       className="d-flex align-items-center gap-2 text-decoration-none"
                     >
                       <img
-                        src={resolveAssetUrl(p.image || getFallbackImage(p, "product"))}
+                        src={resolveAssetUrl(p.image)}
                         alt={p.name}
                         style={{ width: "54px", height: "42px", objectFit: "contain", mixBlendMode: "multiply" }}
-                        onError={(e) => applyImageFallback(e, getFallbackImage(p, "product"))}
                       />
                       <div>
                         <div className="fw-semibold" style={{ fontSize: "0.9rem", color: "var(--obsidian)" }}>
