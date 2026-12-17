@@ -25,21 +25,57 @@ function validDate(s) {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
 
+function addDaysIso(isoDate, deltaDays) {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+function diffDaysIso(fromIso, toIso) {
+  const [fy, fm, fd] = fromIso.split("-").map(Number);
+  const [ty, tm, td] = toIso.split("-").map(Number);
+  return Math.floor((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000) + 1;
+}
+
+const safeNumSql = (expr, fallback) => {
+  const cleaned = `regexp_replace(COALESCE(${expr}, ''), '[^0-9.]', '', 'g')`;
+  return `CASE WHEN ${cleaned} ~ '^([0-9]+(\\.[0-9]+)?|\\.[0-9]+)$' THEN (${cleaned})::numeric ELSE ${fallback} END`;
+};
+
+async function runLimited(tasks, limit = 2) {
+  const results = new Array(tasks.length);
+  let next = 0;
+  async function worker() {
+    while (next < tasks.length) {
+      const idx = next++;
+      results[idx] = await tasks[idx]();
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
+  return results;
+}
+
 async function resolveRange({ preset, from, to } = {}) {
-  const today = (await query(`SELECT (NOW() AT TIME ZONE '${TZ}')::date::text AS d`)).rows[0].d;
-  const addDays = async (d, n) => (await query("SELECT ($1::date + $2::int)::text AS d", [d, n])).rows[0].d;
+  let today = null;
   let f, t, label;
   if (from || to) {
     if (!validDate(String(from || "")) || !validDate(String(to || ""))) throw new RangeError_("Dates must be YYYY-MM-DD");
-    f = from; t = to; label = "Custom range";
-  } else if (preset === "today") { f = t = today; label = "Today"; }
-  else if (preset === "7d") { t = today; f = await addDays(today, -6); label = "Last 7 days"; }
-  else if (preset === "30d" || !preset) { t = today; f = await addDays(today, -29); label = "Last 30 days"; }
-  else throw new RangeError_("Unknown preset");
-  const days = (await query("SELECT ($2::date - $1::date + 1)::int AS n", [f, t])).rows[0].n;
+    f = from;
+    t = to;
+    label = "Custom range";
+  } else {
+    if (preset && !["today", "7d", "30d"].includes(preset)) {
+      throw new RangeError_("Unknown preset");
+    }
+    today = (await query(`SELECT (NOW() AT TIME ZONE '${TZ}')::date::text AS d`)).rows[0].d;
+    if (preset === "today") { f = t = today; label = "Today"; }
+    else if (preset === "7d") { t = today; f = addDaysIso(today, -6); label = "Last 7 days"; }
+    else { t = today; f = addDaysIso(today, -29); label = "Last 30 days"; }
+  }
+  const days = diffDaysIso(f, t);
   if (days < 1) throw new RangeError_("'from' must not be after 'to'");
   if (days > MAX_DAYS) throw new RangeError_(`Range cannot exceed ${MAX_DAYS} days`);
-  return { from: f, to: t, days, label, prevFrom: await addDays(f, -days), prevTo: await addDays(f, -1), today };
+  return { from: f, to: t, days, label, prevFrom: addDaysIso(f, -days), prevTo: addDaysIso(f, -1), today };
 }
 
 // Timestamp bounds for [fromDate, toDate] inclusive in IST.
@@ -126,17 +162,18 @@ async function series(from, to) {
 }
 
 async function products(from, to) {
-  const lines = `FROM orders o, jsonb_array_elements(o.items) it
-     WHERE o.status <> 'Cancelled' AND o.created_at >= ${START("$1")} AND o.created_at < ${END("$2")}`;
-  const qty = "GREATEST(COALESCE(NULLIF(regexp_replace(it->>'qty', '[^0-9.]', '', 'g'), '')::numeric, 1), 1)";
-  const price = "COALESCE(NULLIF(regexp_replace(it->>'price', '[^0-9.]', '', 'g'), '')::numeric, 0)";
+  const itemsLateral = `FROM orders o CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(o.items) = 'array' THEN o.items ELSE '[]'::jsonb END) it`;
+  const qty = `GREATEST(${safeNumSql("it->>'qty'", 1)}, 1)`;
+  const price = safeNumSql("it->>'price'", 0);
   const top = (await query(
     `SELECT it->>'id' AS id, (array_agg(it->>'name'))[1] AS name, SUM(${qty})::numeric AS units, SUM(${qty} * ${price})::numeric AS revenue
-     ${lines} GROUP BY 1 ORDER BY revenue DESC, units DESC LIMIT 10`, [from, to])).rows;
+     ${itemsLateral}
+     WHERE o.status <> 'Cancelled' AND o.created_at >= ${START("$1")} AND o.created_at < ${END("$2")}
+     GROUP BY 1 ORDER BY revenue DESC, units DESC LIMIT 10`, [from, to])).rows;
   const cats = (await query(
     `SELECT COALESCE(p.category, '(removed products)') AS category, SUM(${qty})::numeric AS units, SUM(${qty} * ${price})::numeric AS revenue,
             COUNT(DISTINCT o.id)::int AS orders
-     FROM orders o, jsonb_array_elements(o.items) it LEFT JOIN products p ON p.id = it->>'id'
+     ${itemsLateral} LEFT JOIN products p ON p.id = it->>'id'
      WHERE o.status <> 'Cancelled' AND o.created_at >= ${START("$1")} AND o.created_at < ${END("$2")}
      GROUP BY 1 ORDER BY revenue DESC`, [from, to])).rows;
   return {
@@ -148,6 +185,8 @@ async function products(from, to) {
 // Clicks by a consenting visitor, matched to a later purchase by the same visitor within 7 days
 // whose order contains the clicked product. Last-click attribution; counts one conversion per visitor+product.
 async function attribution(from, to, { assistant }) {
+  const qty = `GREATEST(${safeNumSql("it->>'qty'", 1)}, 1)`;
+  const price = safeNumSql("it->>'price'", 0);
   const rows = (await query(
     `WITH clicks AS (
        SELECT DISTINCT ON (visitor_id, product_id) visitor_id, product_id, created_at, COALESCE(props->>'source', '') AS source
@@ -161,13 +200,14 @@ async function attribution(from, to, { assistant }) {
      FROM clicks c
      LEFT JOIN LATERAL (
        SELECT o.id AS order_id,
-              (SELECT SUM(GREATEST(COALESCE(NULLIF(regexp_replace(it->>'qty','[^0-9.]','','g'),'')::numeric,1),1)
-                          * COALESCE(NULLIF(regexp_replace(it->>'price','[^0-9.]','','g'),'')::numeric,0))
-               FROM jsonb_array_elements(o.items) it WHERE it->>'id' = c.product_id) AS line_value
+              (SELECT SUM(${qty} * ${price})
+               FROM jsonb_array_elements(CASE WHEN jsonb_typeof(o.items) = 'array' THEN o.items ELSE '[]'::jsonb END) it
+               WHERE it->>'id' = c.product_id) AS line_value
        FROM events e2 JOIN orders o ON o.id = e2.props->>'orderId'
        WHERE e2.visitor_id = c.visitor_id AND e2.name = 'purchase_completed'
          AND e2.created_at > c.created_at AND e2.created_at <= c.created_at + interval '${ATTRIBUTION_DAYS} days'
-         AND o.status <> 'Cancelled' AND o.items @> jsonb_build_array(jsonb_build_object('id', c.product_id))
+         AND o.status <> 'Cancelled' AND jsonb_typeof(o.items) = 'array'
+         AND o.items @> jsonb_build_array(jsonb_build_object('id', c.product_id))
        ORDER BY e2.created_at LIMIT 1) m ON TRUE`, [from, to, Boolean(assistant)])).rows;
   const bySource = new Map();
   let converted = 0, value = 0;
@@ -238,13 +278,16 @@ function kpi(key, label, unit, value, prev, basis, note) {
 
 async function report(rangeInput) {
   const r = await resolveRange(rangeInput);
-  const [cur, prev, daily, prod, rec, ast, chan, usage] = await Promise.all([
-    windowCore(r.from, r.to, r.prevFrom, r.prevTo),
-    windowCore(r.prevFrom, r.prevTo, await shift(r.prevFrom, -r.days), await shift(r.prevFrom, -1)),
-    series(r.from, r.to), products(r.from, r.to),
-    attribution(r.from, r.to, { assistant: false }), attribution(r.from, r.to, { assistant: true }),
-    channels(r.from, r.to), assistantUsage(r.from, r.to)
-  ]);
+  const [cur, prev, daily, prod, rec, ast, chan, usage] = await runLimited([
+    () => windowCore(r.from, r.to, r.prevFrom, r.prevTo),
+    () => windowCore(r.prevFrom, r.prevTo, addDaysIso(r.prevFrom, -r.days), addDaysIso(r.prevFrom, -1)),
+    () => series(r.from, r.to),
+    () => products(r.from, r.to),
+    () => attribution(r.from, r.to, { assistant: false }),
+    () => attribution(r.from, r.to, { assistant: true }),
+    () => channels(r.from, r.to),
+    () => assistantUsage(r.from, r.to)
+  ], 2);
   const kpis = [
     kpi("revenue", "Total revenue", "inr", cur.revenue, prev.revenue, "actual", "Non-cancelled orders placed in the range. Not the same as money received: cash-on-delivery and unverified online payments are included."),
     kpi("orders", "Total orders", "count", cur.orders, prev.orders, "actual", "Non-cancelled orders placed in the range."),
@@ -286,8 +329,6 @@ async function report(rangeInput) {
     ]
   };
 }
-
-const shift = async (d, n) => (await query("SELECT ($1::date + $2::int)::text AS d", [d, n])).rows[0].d;
 
 // ---------- marketing spend (input for CAC) ----------
 const CHANNELS = ["meta_ads", "google_ads", "whatsapp", "influencer", "offline", "other"];

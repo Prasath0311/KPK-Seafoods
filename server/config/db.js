@@ -2,9 +2,25 @@ const { Pool } = require("pg");
 
 let pool = null;
 
+function normalizePoolConnectionString(rawUrl) {
+  const raw = String(rawUrl || "").trim();
+  if (!raw) return "";
+  if (process.env.DATABASE_POOL_MODE === "session") return raw;
+  try {
+    const parsed = new URL(raw);
+    // Supabase Session Pooler (:5432) caps at 15 total clients across all processes
+    // and throws XX000 (EMAXCONNSESSION); Transaction Mode (:6543) supports high concurrency.
+    if (parsed.hostname.endsWith(".pooler.supabase.com") && (parsed.port === "5432" || !parsed.port)) {
+      parsed.port = "6543";
+      return parsed.toString();
+    }
+  } catch (_) {}
+  return raw;
+}
+
 function getPool() {
   if (!pool) {
-    const connectionString = process.env.DATABASE_URL;
+    const connectionString = normalizePoolConnectionString(process.env.DATABASE_URL);
     if (!connectionString) {
       throw new Error("DATABASE_URL is not configured in .env");
     }
@@ -18,9 +34,10 @@ function getPool() {
     pool = new Pool({
       connectionString,
       ssl: sslDisabled ? false : { rejectUnauthorized: false },
-      max: process.env.VERCEL ? 4 : 10,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 15000
+      max: process.env.VERCEL ? 3 : 5,
+      idleTimeoutMillis: process.env.VERCEL ? 10000 : 15000,
+      connectionTimeoutMillis: 10000,
+      allowExitOnIdle: true
     });
   }
   return pool;
@@ -252,27 +269,24 @@ async function runMigrations() {
 
 async function connectDB() {
   const p = getPool();
+  const migrations = require("../migrations");
+  const latestMigrationId = migrations[migrations.length - 1]?.id || "";
   const check = await p.query(
     `SELECT
        to_regclass('public.user_wishlists') AS base_ready,
-       (
-         EXISTS (
-           SELECT 1
-           FROM information_schema.columns
-           WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'videos'
-         )
-         AND EXISTS (
-           SELECT 1
-           FROM information_schema.columns
-           WHERE table_schema = 'public' AND table_name = 'promo_offers' AND column_name = 'valid_until'
-         )
-       ) AS mig_ready`
+       to_regclass('public.schema_migrations') AS mig_table_ready,
+       to_regclass('public.marketing_spend') AS analytics_ready`
   );
   const row = check.rows[0] || {};
   if (!row.base_ready) {
     await initSchema();
   }
-  if (!row.mig_ready) {
+  let migReady = Boolean(row.mig_table_ready && row.analytics_ready);
+  if (migReady && latestMigrationId) {
+    const mRes = await p.query("SELECT 1 FROM schema_migrations WHERE id = $1", [latestMigrationId]);
+    migReady = mRes.rows.length > 0;
+  }
+  if (!migReady) {
     await runMigrations();
   }
   console.log("[Supabase PostgreSQL] Connected and schema verified.");
@@ -286,4 +300,13 @@ async function disconnectDB() {
   }
 }
 
-module.exports = { getPool, query, withTransaction, initSchema, runMigrations, connectDB, disconnectDB };
+module.exports = {
+  getPool,
+  query,
+  withTransaction,
+  initSchema,
+  runMigrations,
+  connectDB,
+  disconnectDB,
+  normalizePoolConnectionString
+};

@@ -15,9 +15,11 @@ const limiter = rateLimit({
   skip: () => process.env.DISABLE_RATE_LIMITS === "true" && process.env.NODE_ENV !== "production",
   message: { error: "Too many AI requests. Please wait a few minutes." }
 });
+const canReadStatus = requireAnyPermission([["products", "read"], ["products", "create"], ["products", "edit"]]);
 const canUse = requireAnyPermission([["products", "create"], ["products", "edit"]]);
 
-router.get("/status", canUse, (_req, res) => {
+router.get("/status", canReadStatus, (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   const p = getProvider();
   res.json({
     enabled: Boolean(p),

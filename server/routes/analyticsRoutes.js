@@ -11,7 +11,10 @@ const wrap = (fn) => async (req, res) => {
     await fn(req, res);
   } catch (err) {
     if (err instanceof analytics.RangeError) return res.status(400).json({ error: err.message });
-    console.error("[analytics]", err.message);
+    console.error("[analytics]", err.code || "", err.message);
+    if (err && (err.code === "XX000" || /max clients reached|timeout expired/i.test(err.message || ""))) {
+      return res.status(503).json({ error: "Database connection busy. Please click Refresh in a moment." });
+    }
     res.status(500).json({ error: "Failed to load analytics" });
   }
 };

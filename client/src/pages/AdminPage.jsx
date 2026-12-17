@@ -5037,7 +5037,17 @@ export default function AdminPage() {
                                 className="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold"
                                 id="openImageStudioBtn"
                                 onClick={() => {
-                                  api.aiStatus().then(setAiStatus).catch(() => setAiStatus({ enabled: false, images: false }));
+                                  setAiStatus(null);
+                                  api
+                                    .aiStatus()
+                                    .then(setAiStatus)
+                                    .catch((err) =>
+                                      setAiStatus({
+                                        enabled: false,
+                                        images: false,
+                                        error: (err && err.message) || "Could not check AI status"
+                                      })
+                                    );
                                   setStudioOpen(true);
                                 }}
                               >

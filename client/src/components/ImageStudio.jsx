@@ -94,14 +94,28 @@ export default function ImageStudio({
 
   const activeAiStatus = externalAiStatus || localAiStatus;
 
+  const refreshAiStatus = useCallback(() => {
+    setLocalAiStatus(null);
+    api
+      .aiStatus()
+      .then((res) => setLocalAiStatus(res || { enabled: false, images: false }))
+      .catch((err) =>
+        setLocalAiStatus({
+          enabled: false,
+          images: false,
+          error: (err && err.message) || "Could not verify AI configuration on server"
+        })
+      );
+  }, []);
+
   useEffect(() => {
     if (externalAiStatus) {
       setLocalAiStatus(externalAiStatus);
       return;
     }
     if (!open && mode === "modal") return;
-    api.aiStatus().then(setLocalAiStatus).catch(() => setLocalAiStatus({ enabled: false, images: false }));
-  }, [open, mode, externalAiStatus]);
+    refreshAiStatus();
+  }, [open, mode, externalAiStatus, refreshAiStatus]);
 
   useEffect(() => {
     if (!open && mode === "modal") return;
@@ -350,7 +364,9 @@ export default function ImageStudio({
     ai: { label: "AI Variant", cls: "studio-badge-ai" }
   };
 
+  const aiChecking = activeAiStatus === null;
   const aiEnabled = Boolean(activeAiStatus && activeAiStatus.images);
+  const aiError = activeAiStatus && activeAiStatus.error ? String(activeAiStatus.error) : "";
 
   const shellContent = (
     <div className={`studio-shell ${mode === "page" ? "studio-shell-page" : "studio-shell-modal"}`} id="imageStudio">
@@ -369,9 +385,13 @@ export default function ImageStudio({
         <div className="d-flex flex-wrap align-items-center gap-2">
           <span className={`studio-engine-pill ${aiEnabled ? "online" : "offline"}`}>
             <span className="studio-engine-dot" />
-            {aiEnabled
+            {aiChecking
+              ? "Checking Gemini Image AI..."
+              : aiEnabled
               ? `Gemini Image AI (${activeAiStatus.imageModel || "Ready"})`
-              : "Add GEMINI_API_KEY in .env for AI Variants"}
+              : aiError
+              ? "AI Status Unavailable"
+              : "GEMINI_API_KEY Not Configured on Server"}
           </span>
           <span className="studio-counter-pill">
             {selected.length} / {max} Selected
@@ -498,18 +518,34 @@ export default function ImageStudio({
                       type="button"
                       className="studio-ai-btn"
                       onClick={generateAi}
-                      disabled={busy === "ai" || !aiEnabled}
+                      disabled={busy === "ai" || aiChecking || (!aiEnabled && !aiError)}
                       id="studioGenerateAi"
-                      title={aiEnabled ? "Generate clean studio backgrounds" : "Add GEMINI_API_KEY in .env first"}
+                      title={
+                        aiEnabled
+                          ? "Generate clean studio backgrounds"
+                          : aiError || "Set GEMINI_API_KEY on server (.env locally / Vercel Environment Variables live)"
+                      }
                     >
                       {busy === "ai"
                         ? `Rendering ${selectedStyles.length} AI Variants...`
                         : `Generate ${selectedStyles.length} AI Presentation Images`}
                     </button>
-                    {!aiEnabled && (
-                      <small className="text-danger fw-semibold" style={{ fontSize: "0.72rem" }}>
-                        Set GEMINI_API_KEY in .env to enable AI variants
-                      </small>
+                    {!aiEnabled && !aiChecking && (
+                      <div className="d-flex align-items-center gap-2 flex-wrap">
+                        <small className="text-danger fw-semibold" style={{ fontSize: "0.72rem" }}>
+                          {aiError
+                            ? `${aiError}`
+                            : "Set GEMINI_API_KEY in server env (.env + restart locally, or Vercel Environment Variables live)"}
+                        </small>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-link p-0 text-decoration-none fw-semibold"
+                          style={{ fontSize: "0.72rem" }}
+                          onClick={refreshAiStatus}
+                        >
+                          Retry
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>

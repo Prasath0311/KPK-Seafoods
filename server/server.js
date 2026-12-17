@@ -179,6 +179,9 @@ if (fs.existsSync(clientDistDir)) {
 
 app.use((err, _req, res, _next) => {
   console.error("[API Error]", err);
+  if (err && (err.code === "XX000" || /max clients reached|timeout expired/i.test(err.message || ""))) {
+    return res.status(503).json({ error: "Database connection busy. Please retry in a moment." });
+  }
   const status =
     err && (err.name === "MulterError" || /^Only (image|video)/.test(err.message || ""))
       ? 400
