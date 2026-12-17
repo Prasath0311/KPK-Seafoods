@@ -11,7 +11,7 @@ router.get("/:id", async (req, res) => {
     }
 
     const result = await query(
-      "SELECT filename, mime_type, size_bytes, data FROM media_files WHERE id = $1 LIMIT 1",
+      "SELECT filename, mime_type, size_bytes, data, ai_generated FROM media_files WHERE id = $1 LIMIT 1",
       [id]
     );
     const file = result.rows[0];
@@ -27,6 +27,7 @@ router.get("/:id", async (req, res) => {
     res.setHeader("Accept-Ranges", "bytes");
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    if (file.ai_generated) res.setHeader("X-AI-Generated", "true");
 
     const rangeHeader = req.headers.range;
     if (rangeHeader && typeof rangeHeader === "string" && rangeHeader.startsWith("bytes=")) {

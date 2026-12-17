@@ -1,13 +1,16 @@
 import React from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { getAuthToken } from "../api/client";
 import { useStore } from "../context/StoreContext";
 import { resolveAssetUrl } from "../utils/assetUrl";
+import { getEffectivePrice, hasProductOffer } from "../utils/pricing";
 
 export default function CartDrawer() {
   const navigate = useNavigate();
   const {
     storefront,
     cart,
+    user,
     isCartOpen,
     setIsCartOpen,
     incrementCart,
@@ -23,8 +26,9 @@ export default function CartDrawer() {
     .map((item) => {
       const p = products.find((prod) => prod.id === item.id);
       if (!p) return null;
-      subtotal += p.price * item.qty;
-      return { item, p };
+      const unitPrice = getEffectivePrice(p);
+      subtotal += unitPrice * item.qty;
+      return { item, p, unitPrice };
     })
     .filter(Boolean);
 
@@ -46,6 +50,11 @@ export default function CartDrawer() {
       return;
     }
     close();
+    if (!user || !getAuthToken()) {
+      showToast("Please sign in to proceed to payment");
+      navigate("/login?redirect=/checkout");
+      return;
+    }
     navigate("/checkout");
   };
 
@@ -82,7 +91,7 @@ export default function CartDrawer() {
                 Your seafood basket is empty. Add fresh catches from the shop!
               </div>
             ) : (
-              cartRows.map(({ item, p }) => (
+              cartRows.map(({ item, p, unitPrice }) => (
                 <div key={p.id} className="d-flex align-items-center gap-3 p-2 bg-white rounded-3 border">
                   <Link
                     to={`/product?id=${encodeURIComponent(p.id)}`}
@@ -97,9 +106,18 @@ export default function CartDrawer() {
                     <div>
                       <div className="fw-semibold" style={{ fontSize: "0.9rem", color: "var(--obsidian)" }}>
                         {p.name}
+                        {hasProductOffer(p) && (
+                          <span className="ms-1 badge bg-danger-subtle text-danger" style={{ fontSize: "0.62rem" }}>
+                            {p.offerPercent}% OFF
+                          </span>
+                        )}
                       </div>
                       <small style={{ color: "var(--text-muted)" }}>
-                        ₹{p.price} / {p.unit}
+                        ₹{unitPrice}{" "}
+                        {hasProductOffer(p) && (
+                          <span className="text-decoration-line-through me-1">₹{p.price}</span>
+                        )}
+                        / {p.unit}
                       </small>
                     </div>
                   </Link>
@@ -139,8 +157,13 @@ export default function CartDrawer() {
               <strong id="cartTotalAmount">₹{cartRows.length === 0 ? 0 : total}</strong>
             </div>
             <button type="button" className="btn-primary-brand w-100 justify-content-center" id="checkoutBtn" onClick={handleCheckout}>
-              Proceed to Pay &rarr;
+              {user && getAuthToken() ? "Proceed to Pay" : "Sign In to Proceed to Pay"} &rarr;
             </button>
+            {cartRows.length > 0 && (!user || !getAuthToken()) && (
+              <div className="text-center mt-2" style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>
+                Guest carts are saved — account sign-in is required at payment.
+              </div>
+            )}
           </div>
         </div>
       </div>

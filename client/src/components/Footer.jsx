@@ -30,7 +30,7 @@ export default function Footer() {
                 </p>
                 <a
                   className="btn-whatsapp"
-                  href={`https://wa.me/${brand.whatsappNumber || "918608608292"}?text=Hello%20MarinaMarket%20Fish%20Market!`}
+                  href={`https://wa.me/${brand.whatsappNumber || "918925189720"}?text=Hello%20MarinaMarket%20Fish%20Market!`}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -153,7 +153,7 @@ export default function Footer() {
               }}
             >
               <span>
-                &copy; 2025 {brand.name || "MarinaMarket"} {brand.subname || "Fish Market"}. All rights reserved.
+                &copy; {new Date().getFullYear()} {brand.name || "MarinaMarket"} {brand.subname || "Fish Market"}. All rights reserved.
               </span>
               <div className="d-flex gap-2">
                 <Link to="/contact#policies">Privacy Policy</Link>

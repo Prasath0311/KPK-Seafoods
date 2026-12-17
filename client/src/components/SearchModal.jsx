@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/StoreContext";
 import { resolveAssetUrl } from "../utils/assetUrl";
+import { getEffectivePrice, hasProductOffer } from "../utils/pricing";
 
 export default function SearchModal() {
   const { storefront, isSearchOpen, setIsSearchOpen, addToCart } = useStore();
@@ -95,7 +96,11 @@ export default function SearchModal() {
                           {p.name}
                         </div>
                         <small style={{ color: "var(--text-muted)" }}>
-                          ₹{p.price} / {p.unit} • ★ {p.rating}
+                          ₹{getEffectivePrice(p)}{" "}
+                          {hasProductOffer(p) && (
+                            <span className="text-decoration-line-through me-1">₹{p.price}</span>
+                          )}
+                          / {p.unit} • ★ {p.rating}
                         </small>
                       </div>
                     </Link>

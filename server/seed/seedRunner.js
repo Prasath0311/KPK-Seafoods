@@ -108,10 +108,14 @@ async function insertDefaultStorefrontData() {
 
   const ordCountRes = await query("SELECT COUNT(*)::int AS cnt FROM orders");
   if (ordCountRes.rows[0].cnt === 0) {
-    for (const o of SEED_ORDERS) {
+    const dayMs = 24 * 60 * 60 * 1000;
+    const nowMs = Date.now();
+    for (let idx = 0; idx < SEED_ORDERS.length; idx++) {
+      const o = SEED_ORDERS[idx];
+      const ts = idx >= 2 ? new Date(nowMs - dayMs) : new Date(nowMs - idx * 45 * 60 * 1000);
       await query(
-        `INSERT INTO orders (id, customer, phone, address, pincode, items, total, method, status, created_at_label)
-         VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10)
+        `INSERT INTO orders (id, customer, phone, address, pincode, items, total, method, status, created_at_label, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11)
          ON CONFLICT (id) DO NOTHING`,
         [
           o.id,
@@ -123,7 +127,8 @@ async function insertDefaultStorefrontData() {
           o.total,
           o.method || "UPI",
           o.status || "Pending",
-          o.createdAtLabel || ""
+          ts.toISOString(),
+          ts
         ]
       );
     }

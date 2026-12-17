@@ -54,17 +54,39 @@ export function bind3DTilt() {
   document.querySelectorAll(".card-3d").forEach((card) => {
     if (card._tiltBound) return;
     card._tiltBound = true;
+    let rect = null;
+    let rafId = null;
 
-    card.addEventListener("mousemove", (e) => {
-      const rect = card.getBoundingClientRect();
-      const x = (e.clientX - rect.left) / rect.width - 0.5;
-      const y = (e.clientY - rect.top) / rect.height - 0.5;
-      card.style.transform = `perspective(900px) rotateX(${(-y * 7).toFixed(2)}deg) rotateY(${(
-        x * 8
-      ).toFixed(2)}deg) translateY(-5px) scale(1.015)`;
+    card.addEventListener("mouseenter", () => {
+      rect = card.getBoundingClientRect();
     });
 
+    card.addEventListener(
+      "mousemove",
+      (e) => {
+        if (!rect) rect = card.getBoundingClientRect();
+        const clientX = e.clientX;
+        const clientY = e.clientY;
+        if (rafId !== null) return;
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          if (!rect || !rect.width || !rect.height) return;
+          const x = (clientX - rect.left) / rect.width - 0.5;
+          const y = (clientY - rect.top) / rect.height - 0.5;
+          card.style.transform = `perspective(900px) rotateX(${(-y * 7).toFixed(2)}deg) rotateY(${(
+            x * 8
+          ).toFixed(2)}deg) translateY(-5px) scale(1.015)`;
+        });
+      },
+      { passive: true }
+    );
+
     card.addEventListener("mouseleave", () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      rect = null;
       card.style.transform = "";
     });
   });
@@ -73,15 +95,38 @@ export function bind3DTilt() {
   const heroPlatter = document.querySelector(".hero-platter-3d");
   if (heroStage && heroPlatter && !heroStage._heroTiltBound) {
     heroStage._heroTiltBound = true;
-    heroStage.addEventListener("mousemove", (e) => {
-      const rect = heroStage.getBoundingClientRect();
-      const x = (e.clientX - rect.left) / rect.width - 0.5;
-      const y = (e.clientY - rect.top) / rect.height - 0.5;
-      heroPlatter.style.transform = `rotateX(${(-y * 9).toFixed(2)}deg) rotateY(${(
-        x * 11
-      ).toFixed(2)}deg) translateZ(14px)`;
+    let heroRect = null;
+    let heroRaf = null;
+
+    heroStage.addEventListener("mouseenter", () => {
+      heroRect = heroStage.getBoundingClientRect();
     });
+
+    heroStage.addEventListener(
+      "mousemove",
+      (e) => {
+        if (!heroRect) heroRect = heroStage.getBoundingClientRect();
+        const clientX = e.clientX;
+        const clientY = e.clientY;
+        if (heroRaf !== null) return;
+        heroRaf = window.requestAnimationFrame(() => {
+          heroRaf = null;
+          if (!heroRect || !heroRect.width || !heroRect.height) return;
+          const x = (clientX - heroRect.left) / heroRect.width - 0.5;
+          const y = (clientY - heroRect.top) / heroRect.height - 0.5;
+          heroPlatter.style.transform = `rotateX(${(-y * 9).toFixed(2)}deg) rotateY(${(
+            x * 11
+          ).toFixed(2)}deg) translateZ(14px)`;
+        });
+      },
+      { passive: true }
+    );
     heroStage.addEventListener("mouseleave", () => {
+      if (heroRaf !== null) {
+        window.cancelAnimationFrame(heroRaf);
+        heroRaf = null;
+      }
+      heroRect = null;
       heroPlatter.style.transform = "";
     });
   }

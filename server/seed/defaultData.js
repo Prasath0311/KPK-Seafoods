@@ -7,7 +7,7 @@ const DEFAULT_BRAND = {
   phone: "+91 86086 08292",
   email: "support@MarinaMarket.in",
   address: "89/20, Arunachallam St, Chintadripet, Chennai, Greater Chennai, Tamil Nadu 600002",
-  whatsappNumber: "918608608292",
+  whatsappNumber: "918925189720",
   freeDeliveryMin: 499,
   tickerSlides: [
     "Free Home Delivery above ₹499",

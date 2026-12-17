@@ -35,7 +35,8 @@ function collectProductUploadUrls(row) {
   const raw = [
     row.image,
     ...(Array.isArray(row.images) ? row.images : []),
-    row.video
+    row.video,
+    ...(Array.isArray(row.videos) ? row.videos : [])
   ];
   return Array.from(new Set(raw.filter(isLocalUploadUrl)));
 }
@@ -46,7 +47,7 @@ async function countUploadReferences(url) {
   const res = await query(
     `SELECT (
        (SELECT COUNT(*)::int FROM categories WHERE image = $1) +
-       (SELECT COUNT(*)::int FROM products WHERE image = $1 OR video = $1 OR (images ? $1)) +
+       (SELECT COUNT(*)::int FROM products WHERE image = $1 OR video = $1 OR (images ? $1) OR (videos ? $1)) +
        (SELECT COUNT(*)::int FROM brand_settings WHERE logo = $1) +
        (SELECT COUNT(*)::int FROM blog_posts WHERE image = $1) +
        (SELECT COUNT(*)::int FROM reviews WHERE avatar = $1)

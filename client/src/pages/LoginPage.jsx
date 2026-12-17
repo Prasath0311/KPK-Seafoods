@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, getAuthToken } from "../api/client";
+import SecretInput from "../components/SecretInput";
 import { useStore } from "../context/StoreContext";
 import { bind3DTilt, refreshScrollReveals } from "../utils/animations";
 import { resolveAssetUrl } from "../utils/assetUrl";
+import { formatOrderDate } from "../utils/dateFormat";
+import { formatOfferValidityLabel } from "../utils/pricing";
 
 const TRACK_STAGES = ["Pending", "Packed on Ice", "Out for Delivery", "Delivered"];
 
@@ -17,34 +20,45 @@ function orderBadgeClass(st) {
 export default function LoginPage() {
   const { storefront, user, setAuthSession, logoutUser, addToCart, openCart, showToast } = useStore();
   const { products, brand } = storefront;
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+
+  const rawRedirect = searchParams.get("redirect") || "";
+  const safeRedirect =
+    rawRedirect.startsWith("/") && !rawRedirect.startsWith("//") && !rawRedirect.startsWith("/login")
+      ? rawRedirect
+      : "";
 
   const [activeTab, setActiveTab] = useState("signin");
-  const [otpMode, setOtpMode] = useState(false);
+  const [signInMode, setSignInMode] = useState("password"); // password | otp | forgot
   const [showPass, setShowPass] = useState(false);
 
-  // Sign In fields (strictly empty, zero hardcoded defaults)
-  const [loginId, setLoginId] = useState("");
+  // Sign In & Password Reset fields (strictly empty, real email required)
+  const [loginEmail, setLoginEmail] = useState("");
   const [loginPass, setLoginPass] = useState("");
-  const [otpPhone, setOtpPhone] = useState("");
-  const [otpCode, setOtpCode] = useState("");
+  const [loginOtp, setLoginOtp] = useState("");
+  const [resetNewPass, setResetNewPass] = useState("");
+  const [resetConfirmPass, setResetConfirmPass] = useState("");
   const [rememberMe, setRememberMe] = useState(true);
 
-  // Sign Up fields (strictly empty, includes full address)
+  // Sign Up fields (strictly empty, includes full address & 6-digit email verification OTP)
   const [regName, setRegName] = useState("");
   const [regPhone, setRegPhone] = useState("");
   const [regEmail, setRegEmail] = useState("");
+  const [regOtp, setRegOtp] = useState("");
   const [regAddress, setRegAddress] = useState("");
   const [regPin, setRegPin] = useState("");
   const [regPassword, setRegPassword] = useState("");
   const [regConfirmPassword, setRegConfirmPassword] = useState("");
 
-  // Google Modal
-  const [googleModalIntent, setGoogleModalIntent] = useState(null);
-  const [customGoogleEmail, setCustomGoogleEmail] = useState("");
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpFeedback, setOtpFeedback] = useState("");
+  const [authError, setAuthError] = useState("");
   const [busy, setBusy] = useState(false);
 
   // Member Profile & Orders state
   const [myOrders, setMyOrders] = useState([]);
+  const [myOffers, setMyOffers] = useState({ eligibleOffers: [], lockedOffers: [], stats: null });
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [orderTab, setOrderTab] = useState("all"); // all | active | previous
   const [selectedTrackOrderId, setSelectedTrackOrderId] = useState(null);
@@ -60,15 +74,33 @@ export default function LoginPage() {
   const [profPin, setProfPin] = useState("");
   const [profSaving, setProfSaving] = useState(false);
 
+  // In-profile Change Password state
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [curPassword, setCurPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [passSaving, setPassSaving] = useState(false);
+  const [passFeedback, setPassFeedback] = useState("");
+
   const loadMyOrders = useCallback(async () => {
     if (!user || !user.name || !getAuthToken()) {
       setMyOrders([]);
+      setMyOffers({ eligibleOffers: [], lockedOffers: [], stats: null });
       return;
     }
     setOrdersLoading(true);
     try {
-      const list = await api.getMyOrders();
-      setMyOrders(Array.isArray(list) ? list : []);
+      const [ordersRes, offersRes] = await Promise.allSettled([api.getMyOrders(), api.getMyOffers()]);
+      setMyOrders(
+        ordersRes.status === "fulfilled" && Array.isArray(ordersRes.value) ? ordersRes.value : []
+      );
+      if (offersRes.status === "fulfilled" && offersRes.value) {
+        setMyOffers({
+          eligibleOffers: Array.isArray(offersRes.value.eligibleOffers) ? offersRes.value.eligibleOffers : [],
+          lockedOffers: Array.isArray(offersRes.value.lockedOffers) ? offersRes.value.lockedOffers : [],
+          stats: offersRes.value.stats || null
+        });
+      }
     } catch (_) {
       setMyOrders([]);
     } finally {
@@ -101,82 +133,82 @@ export default function LoginPage() {
   }, [user, loadMyOrders]);
 
   useEffect(() => {
-    if (!googleModalIntent) return;
-    const onKey = (e) => {
-      if (e.key === "Escape") setGoogleModalIntent(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [googleModalIntent]);
-
-  const handleGooglePick = async (name, email, phone) => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const res = await api.googleAuth({ name, email, phone });
-      setAuthSession(res.token, res.user);
-      const intent = googleModalIntent;
-      setGoogleModalIntent(null);
-      showToast(intent === "signup" ? `Account linked with ${email}!` : `Signed in as ${res.user.name}`);
-    } catch (err) {
-      showToast(err.message || "Google sign-in failed");
-    } finally {
-      setBusy(false);
+    if (user && user.name && getAuthToken() && safeRedirect) {
+      navigate(safeRedirect, { replace: true });
     }
-  };
+  }, [user, safeRedirect, navigate]);
 
-  const handleCustomGoogle = async (e) => {
-    e.preventDefault();
-    const email = customGoogleEmail.trim();
-    if (!email || busy) return;
-    const name = email
-      .split("@")[0]
-      .replace(/[._-]+/g, " ")
-      .replace(/\b\w/g, (c) => c.toUpperCase());
-    setBusy(true);
-    try {
-      const res = await api.googleAuth({ name, email, phone: "" });
-      setAuthSession(res.token, res.user);
-      setGoogleModalIntent(null);
-      setCustomGoogleEmail("");
-      showToast(`Continued with ${email}`);
-    } catch (err) {
-      showToast(err.message || "Google sign-in failed");
-    } finally {
-      setBusy(false);
+  const completeAuthSuccess = async (res, message) => {
+    await setAuthSession(res.token, res.user);
+    setAuthError("");
+    setOtpFeedback("");
+    showToast(message);
+    if (safeRedirect) {
+      navigate(safeRedirect, { replace: true });
     }
   };
 
   const passMismatch = regConfirmPassword.length > 0 && regPassword !== regConfirmPassword;
+  const resetPassMismatch = resetConfirmPass.length > 0 && resetNewPass !== resetConfirmPass;
+  const profilePassMismatch = confirmNewPassword.length > 0 && newPassword !== confirmNewPassword;
 
-  const handleSendOtp = async () => {
-    if (!otpPhone.trim()) {
-      showToast("Please enter your mobile number first");
+  const handleSendCustomerOtp = async (emailValue, purpose) => {
+    const email = String(emailValue || "").trim().toLowerCase();
+    if (!email) {
+      setAuthError("Please enter a valid email address first.");
+      showToast("Please enter your email address first");
       return;
     }
+    if (otpSending) return;
+    setOtpSending(true);
+    setAuthError("");
+    setOtpFeedback("");
     try {
-      const res = await api.sendOtp(otpPhone.trim());
-      showToast(res.message || "OTP sent to your mobile!");
+      const res = await api.sendEmailOtp(email, purpose);
+      const msg = (res && res.message) || "6-digit OTP sent to your email!";
+      setOtpFeedback(msg);
+      showToast(msg);
     } catch (err) {
-      showToast(err.message || "Could not send OTP");
+      const msg = (err && err.message) || "Could not send verification email";
+      setAuthError(msg);
+      showToast(msg);
+    } finally {
+      setOtpSending(false);
     }
   };
 
   const handleSignInSubmit = async (e) => {
     e.preventDefault();
     if (busy) return;
+    setAuthError("");
+
+    if (signInMode === "forgot" && resetNewPass !== resetConfirmPass) {
+      setAuthError("New password and confirm password do not match.");
+      showToast("Passwords must match!");
+      return;
+    }
+
     setBusy(true);
     try {
-      let res;
-      if (otpMode) {
-        res = await api.verifyOtp(otpPhone.trim(), otpCode.trim());
+      if (signInMode === "otp") {
+        const res = await api.emailOtpLogin(loginEmail.trim(), loginOtp.trim());
+        await completeAuthSuccess(res, "Signed in with email OTP!");
+      } else if (signInMode === "forgot") {
+        const res = await api.resetCustomerPassword({
+          email: loginEmail.trim(),
+          otp: loginOtp.trim(),
+          newPassword: resetNewPass,
+          confirmPassword: resetConfirmPass
+        });
+        await completeAuthSuccess(res, res.message || "Password reset and signed in!");
       } else {
-        res = await api.login({ identifier: loginId.trim(), password: loginPass });
+        const res = await api.login({ email: loginEmail.trim(), password: loginPass });
+        await completeAuthSuccess(res, "Signed in successfully!");
       }
-      setAuthSession(res.token, res.user);
-      showToast("Signed in successfully!");
     } catch (err) {
-      showToast(err.message || "Sign in failed");
+      const msg = (err && err.message) || "Sign in failed";
+      setAuthError(msg);
+      showToast(msg);
     } finally {
       setBusy(false);
     }
@@ -184,8 +216,15 @@ export default function LoginPage() {
 
   const handleSignUpSubmit = async (e) => {
     e.preventDefault();
+    setAuthError("");
     if (regPassword !== regConfirmPassword) {
+      setAuthError("Passwords do not match.");
       showToast("Passwords must match!");
+      return;
+    }
+    if (!/^\d{6}$/.test(regOtp.trim())) {
+      setAuthError("Please enter the 6-digit OTP sent to your email address.");
+      showToast("Enter the 6-digit email OTP");
       return;
     }
     if (busy) return;
@@ -195,16 +234,53 @@ export default function LoginPage() {
         name: regName.trim(),
         phone: regPhone.trim(),
         email: regEmail.trim(),
+        otp: regOtp.trim(),
         address: regAddress.trim(),
         pincode: regPin.trim(),
-        password: regPassword
+        password: regPassword,
+        confirmPassword: regConfirmPassword
       });
-      setAuthSession(res.token, res.user);
-      showToast("Account created! Welcome to MarinaMarket.");
+      await completeAuthSuccess(res, "Account verified & created! Welcome to MarinaMarket.");
     } catch (err) {
-      showToast(err.message || "Could not create account");
+      const msg = (err && err.message) || "Could not create account";
+      setAuthError(msg);
+      showToast(msg);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleProfileChangePassword = async (e) => {
+    e.preventDefault();
+    setPassFeedback("");
+    if (newPassword.length < 6) {
+      setPassFeedback("New password must be at least 6 characters.");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPassFeedback("New password and confirm password do not match.");
+      showToast("Passwords do not match!");
+      return;
+    }
+    if (passSaving) return;
+    setPassSaving(true);
+    try {
+      const res = await api.changeCustomerPassword({
+        currentPassword: curPassword,
+        newPassword,
+        confirmPassword: confirmNewPassword
+      });
+      setCurPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setChangingPassword(false);
+      showToast((res && res.message) || "Password changed successfully!");
+    } catch (err) {
+      const msg = (err && err.message) || "Failed to update password";
+      setPassFeedback(msg);
+      showToast(msg);
+    } finally {
+      setPassSaving(false);
     }
   };
 
@@ -270,7 +346,7 @@ export default function LoginPage() {
       if (fresh && fresh.id) {
         setMyOrders((prev) => prev.map((o) => (o.id === fresh.id ? fresh : o)));
       }
-    } catch (_) {}
+    } catch (_) { }
   };
 
   const handleReorder = (order) => {
@@ -354,6 +430,16 @@ export default function LoginPage() {
                   </button>
                   <button
                     type="button"
+                    className="btn btn-sm btn-light rounded-pill px-3 py-2 fw-semibold text-dark"
+                    onClick={() => {
+                      setPassFeedback("");
+                      setChangingPassword((v) => !v);
+                    }}
+                  >
+                    {changingPassword ? "Close Password" : "Change Password"}
+                  </button>
+                  <button
+                    type="button"
                     className="btn btn-sm btn-outline-light rounded-pill px-3 py-2 fw-semibold"
                     id="signOutBtn"
                     onClick={logoutUser}
@@ -385,9 +471,11 @@ export default function LoginPage() {
                 </div>
                 <div className="col-6 col-md-3">
                   <div className="profile-stat-tile">
-                    <span className="profile-stat-label">Member Promo</span>
+                    <span className="profile-stat-label">
+                      {myOffers.eligibleOffers.some((o) => o.scope === "customer") ? "Personal Offer Code" : "Member Promo"}
+                    </span>
                     <strong className="profile-stat-value" style={{ color: "var(--gold-bright)" }}>
-                      FRESH10
+                      {(myOffers.eligibleOffers[0] && myOffers.eligibleOffers[0].code) || "FRESH10"}
                     </strong>
                   </div>
                 </div>
@@ -526,6 +614,156 @@ export default function LoginPage() {
                     </div>
                   )}
                 </div>
+
+                {/* My Offer Codes Card */}
+                {(myOffers.eligibleOffers.length > 0 || myOffers.lockedOffers.length > 0) && (
+                  <div className="profile-panel-card p-4 mt-3">
+                    <div className="d-flex align-items-center justify-content-between mb-2">
+                      <h2 className="h6 fw-bold mb-0" style={{ color: "var(--obsidian)" }}>
+                        My Offer Codes &amp; Rewards
+                      </h2>
+                      <span className="badge rounded-pill text-bg-danger">
+                        {myOffers.eligibleOffers.length} Unlocked
+                      </span>
+                    </div>
+                    {myOffers.eligibleOffers.length > 0 && (
+                      <div className="d-flex flex-column gap-2 mb-2">
+                        {myOffers.eligibleOffers.map((of) => (
+                          <div
+                            key={of.id || of.code}
+                            className="p-2 rounded-3 border d-flex align-items-center justify-content-between gap-2"
+                            style={{ background: "#fff9ec", borderColor: "rgba(212,164,72,0.45)" }}
+                          >
+                            <div>
+                              <div className="fw-bold small" style={{ color: "var(--crimson-dark)" }}>
+                                {of.code} &bull; {of.discountPercent}% OFF
+                              </div>
+                              <div style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>
+                                {of.title}
+                                {of.scope === "customer"
+                                  ? " • Exclusive for your account"
+                                  : of.scope === "new_user"
+                                    ? " • New User First Order"
+                                    : ""}
+                                {of.validUntil ? ` • ${formatOfferValidityLabel(of)}` : ""}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-dark rounded-pill px-2 py-0"
+                              style={{ fontSize: "0.72rem" }}
+                              onClick={() => {
+                                if (navigator.clipboard) navigator.clipboard.writeText(of.code).catch(() => { });
+                                showToast(`Copied ${of.code} (${of.discountPercent}% OFF) — apply at checkout!`);
+                              }}
+                            >
+                              Copy
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {myOffers.lockedOffers.length > 0 && (
+                      <div className="d-flex flex-column gap-1">
+                        {myOffers.lockedOffers.slice(0, 2).map((lo) => (
+                          <div
+                            key={lo.id}
+                            className="p-2 rounded-3 small"
+                            style={{ background: "#f8fafc", color: "#475569", fontSize: "0.76rem" }}
+                          >
+                            <strong>{lo.discountPercent}% OFF Locked:</strong> {lo.hint}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Change Password Card */}
+                <div className="profile-panel-card p-4 mt-3">
+                  <div className="d-flex align-items-center justify-content-between mb-2">
+                    <h2 className="h6 fw-bold mb-0" style={{ color: "var(--obsidian)" }}>
+                      Account Password
+                    </h2>
+                    <button
+                      type="button"
+                      className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
+                      style={{ color: "var(--crimson)" }}
+                      onClick={() => {
+                        setPassFeedback("");
+                        setChangingPassword((v) => !v);
+                      }}
+                    >
+                      {changingPassword ? "Cancel" : "Change"}
+                    </button>
+                  </div>
+                  {!changingPassword ? (
+                    <p className="small text-muted mb-0">
+                      Update your password anytime using your current password and confirm password.
+                    </p>
+                  ) : (
+                    <form id="customerChangePasswordForm" autoComplete="off" onSubmit={handleProfileChangePassword} className="d-flex flex-column gap-2 mt-2">
+                      <div>
+                        <label className="form-label small fw-semibold mb-1" htmlFor="custCurPass">
+                          Current Password
+                        </label>
+                        <SecretInput
+                          id="custCurPass"
+                          className="form-control form-control-sm rounded-3"
+                          placeholder="Enter current password (leave blank if OTP-only account)"
+                          value={curPassword}
+                          onChange={(e) => setCurPassword(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="form-label small fw-semibold mb-1" htmlFor="custNewPass">
+                          New Password
+                        </label>
+                        <SecretInput
+                          id="custNewPass"
+                          className="form-control form-control-sm rounded-3"
+                          placeholder="Min 6 characters"
+                          minLength={6}
+                          required
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="form-label small fw-semibold mb-1" htmlFor="custConfirmPass">
+                          Confirm New Password
+                        </label>
+                        <SecretInput
+                          id="custConfirmPass"
+                          className="form-control form-control-sm rounded-3"
+                          placeholder="Re-enter new password"
+                          minLength={6}
+                          required
+                          value={confirmNewPassword}
+                          onChange={(e) => setConfirmNewPassword(e.target.value)}
+                        />
+                      </div>
+                      {profilePassMismatch && (
+                        <small className="fw-semibold" style={{ color: "var(--crimson)", fontSize: "0.76rem" }}>
+                          Passwords do not match.
+                        </small>
+                      )}
+                      {passFeedback && (
+                        <small className="fw-semibold" style={{ color: "var(--crimson)", fontSize: "0.76rem" }}>
+                          {passFeedback}
+                        </small>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={passSaving || profilePassMismatch}
+                        className="btn-primary-brand w-100 justify-content-center py-2 mt-1"
+                        style={{ fontSize: "0.84rem" }}
+                      >
+                        {passSaving ? "Updating Password..." : "Update Password"}
+                      </button>
+                    </form>
+                  )}
+                </div>
               </div>
 
               {/* Right Column: Order History + Click-to-Track Live Tracking */}
@@ -627,8 +865,8 @@ export default function LoginPage() {
                           {orderTab === "active"
                             ? "No active deliveries in progress right now."
                             : orderTab === "previous"
-                            ? "No delivered orders yet."
-                            : "No orders linked to your account yet."}
+                              ? "No delivered orders yet."
+                              : "No orders linked to your account yet."}
                         </div>
                         <small className="text-muted d-block mb-3">
                           Orders placed while signed in appear here automatically with live delivery updates.
@@ -728,13 +966,30 @@ export default function LoginPage() {
             {/* Right Auth Forms Column */}
             <div className="col-12 col-lg-7 p-3 p-sm-4 px-xl-5 bg-white d-flex flex-column justify-content-center">
               <div id="authFormsView">
+                {safeRedirect === "/checkout" && (
+                  <div
+                    className="alert py-2 px-3 mb-3 rounded-3 small fw-semibold"
+                    style={{
+                      background: "rgba(181, 45, 58, 0.08)",
+                      border: "1px solid rgba(181, 45, 58, 0.25)",
+                      color: "var(--crimson-dark)"
+                    }}
+                  >
+                    Sign in or create a verified account to complete payment. Your guest cart items will be preserved.
+                  </div>
+                )}
+
                 <div className="d-flex align-items-center justify-content-between gap-2 mb-3">
                   <div className="auth-tab-switch">
                     <button
                       type="button"
                       className={`auth-tab-btn${activeTab === "signin" ? " active" : ""}`}
                       id="tabSignInBtn"
-                      onClick={() => setActiveTab("signin")}
+                      onClick={() => {
+                        setActiveTab("signin");
+                        setAuthError("");
+                        setOtpFeedback("");
+                      }}
                     >
                       Sign In
                     </button>
@@ -742,127 +997,207 @@ export default function LoginPage() {
                       type="button"
                       className={`auth-tab-btn${activeTab === "signup" ? " active" : ""}`}
                       id="tabSignUpBtn"
-                      onClick={() => setActiveTab("signup")}
+                      onClick={() => {
+                        setActiveTab("signup");
+                        setAuthError("");
+                        setOtpFeedback("");
+                      }}
                     >
                       Create Account
                     </button>
                   </div>
-                  <Link to="/admin/dashboard" className="text-decoration-none fw-semibold" style={{ color: "var(--crimson)", fontSize: "0.78rem" }}>
-                    Admin Portal &rarr;
-                  </Link>
                 </div>
+
+                {authError && (
+                  <div className="alert alert-danger py-2 px-3 rounded-3 small mb-3" role="alert">
+                    {authError}
+                  </div>
+                )}
+                {otpFeedback && (
+                  <div className="alert alert-success py-2 px-3 rounded-3 small mb-3" role="status">
+                    {otpFeedback}
+                  </div>
+                )}
 
                 {activeTab === "signin" ? (
                   <form id="signInForm" autoComplete="off" onSubmit={handleSignInSubmit}>
-                    <div className="d-flex align-items-center justify-content-between mb-3">
-                      <h2 className="auth-heading mb-0">Welcome Back</h2>
+                    <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                      <h2 className="auth-heading mb-0">
+                        {signInMode === "forgot"
+                          ? "Reset Password"
+                          : signInMode === "otp"
+                            ? "Email OTP Login"
+                            : "Welcome Back"}
+                      </h2>
                       <button
                         type="button"
                         className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
                         style={{ color: "var(--crimson)", fontSize: "0.8rem" }}
                         id="toggleOtpModeBtn"
-                        onClick={() => setOtpMode((v) => !v)}
+                        onClick={() => {
+                          setAuthError("");
+                          setOtpFeedback("");
+                          setSignInMode((prev) => (prev === "otp" ? "password" : "otp"));
+                        }}
                       >
-                        {otpMode ? "Use Password Instead" : "Use Mobile OTP Instead"}
+                        {signInMode === "otp" ? "Use Password Instead" : "Login with Email OTP"}
                       </button>
                     </div>
 
-                    {!otpMode ? (
-                      <div id="passwordLoginFields">
-                        <div className="mb-3">
-                          <label htmlFor="loginIdentifier" className="form-label auth-label">
-                            Mobile Number or Email
-                          </label>
+                    <div className="mb-3">
+                      <label htmlFor="loginEmail" className="form-label auth-label">
+                        Registered Email Address
+                      </label>
+                      {signInMode === "password" ? (
+                        <input
+                          id="loginEmail"
+                          name="kpk_cust_signin_field"
+                          type="email"
+                          className="form-control auth-input"
+                          placeholder="you@example.com"
+                          autoComplete="new-password"
+                          data-lpignore="true"
+                          data-1p-ignore="true"
+                          data-bwignore="true"
+                          data-form-type="other"
+                          required
+                          value={loginEmail}
+                          onChange={(e) => setLoginEmail(e.target.value)}
+                        />
+                      ) : (
+                        <div className="input-group auth-input-group">
                           <input
-                            id="loginIdentifier"
-                            type="text"
+                            id="loginEmail"
+                            name="kpk_cust_signin_otp_field"
+                            type="email"
                             className="form-control auth-input"
-                            placeholder="Enter email or mobile number"
-                            autoComplete="off"
+                            placeholder="you@example.com"
+                            autoComplete="new-password"
+                            data-lpignore="true"
+                            data-1p-ignore="true"
+                            data-bwignore="true"
+                            data-form-type="other"
                             required
-                            value={loginId}
-                            onChange={(e) => setLoginId(e.target.value)}
+                            value={loginEmail}
+                            onChange={(e) => setLoginEmail(e.target.value)}
                           />
+                          <button
+                            type="button"
+                            className="btn btn-dark auth-group-btn"
+                            id="sendOtpBtn"
+                            disabled={otpSending}
+                            onClick={() =>
+                              handleSendCustomerOtp(loginEmail, signInMode === "forgot" ? "reset" : "login")
+                            }
+                          >
+                            {otpSending ? "Sending..." : "Send 6-Digit OTP"}
+                          </button>
                         </div>
-                        <div className="mb-2">
-                          <div className="d-flex justify-content-between align-items-center" style={{ marginBottom: "5px" }}>
-                            <label htmlFor="loginPassword" className="form-label auth-label mb-0">
-                              Password
-                            </label>
-                            <button
-                              type="button"
-                              className="btn btn-link btn-sm p-0 text-decoration-none"
-                              style={{ color: "var(--text-muted)", fontSize: "0.78rem", lineHeight: 1.3 }}
-                              id="forgotPassBtn"
-                              onClick={() => showToast("You can sign in using Mobile OTP or Google Account.")}
-                            >
-                              Need help?
-                            </button>
-                          </div>
-                          <div className="input-group auth-input-group">
-                            <input
-                              id="loginPassword"
-                              type={showPass ? "text" : "password"}
-                              className="form-control auth-input"
-                              placeholder="Enter your password"
-                              autoComplete="new-password"
-                              required
-                              value={loginPass}
-                              onChange={(e) => setLoginPass(e.target.value)}
-                            />
-                            <button
-                              type="button"
-                              className="btn btn-outline-secondary auth-group-btn"
-                              id="togglePassVisBtn"
-                              aria-label="Toggle Password Visibility"
-                              onClick={() => setShowPass((v) => !v)}
-                            >
-                              {showPass ? "Hide" : "Show"}
-                            </button>
-                          </div>
+                      )}
+                    </div>
+
+                    {signInMode === "password" && (
+                      <div id="passwordLoginFields" className="mb-2">
+                        <div className="d-flex justify-content-between align-items-center" style={{ marginBottom: "5px" }}>
+                          <label htmlFor="loginPassword" className="form-label auth-label mb-0">
+                            Password
+                          </label>
+                          <button
+                            type="button"
+                            className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
+                            style={{ color: "var(--crimson)", fontSize: "0.78rem", lineHeight: 1.3 }}
+                            id="forgotPassBtn"
+                            onClick={() => {
+                              setAuthError("");
+                              setOtpFeedback("");
+                              setSignInMode("forgot");
+                            }}
+                          >
+                            Forgot Password?
+                          </button>
+                        </div>
+                        <div className="input-group auth-input-group">
+                          <SecretInput
+                            id="loginPassword"
+                            revealed={showPass}
+                            className="form-control auth-input"
+                            placeholder="Enter your password"
+                            required
+                            value={loginPass}
+                            onChange={(e) => setLoginPass(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-outline-secondary auth-group-btn"
+                            id="togglePassVisBtn"
+                            aria-label="Toggle Password Visibility"
+                            onClick={() => setShowPass((v) => !v)}
+                          >
+                            {showPass ? "Hide" : "Show"}
+                          </button>
                         </div>
                       </div>
-                    ) : (
+                    )}
+
+                    {(signInMode === "otp" || signInMode === "forgot") && (
                       <div id="otpLoginFields">
                         <div className="mb-3">
-                          <label htmlFor="otpPhoneInput" className="form-label auth-label">
-                            Registered Mobile Number
-                          </label>
-                          <div className="input-group auth-input-group">
-                            <input
-                              id="otpPhoneInput"
-                              type="tel"
-                              className="form-control auth-input"
-                              placeholder="Enter mobile number"
-                              required
-                              value={otpPhone}
-                              onChange={(e) => setOtpPhone(e.target.value)}
-                            />
-                            <button
-                              type="button"
-                              className="btn btn-dark auth-group-btn"
-                              id="sendOtpBtn"
-                              onClick={handleSendOtp}
-                            >
-                              Send OTP
-                            </button>
-                          </div>
-                        </div>
-                        <div className="mb-2">
                           <label htmlFor="otpCodeInput" className="form-label auth-label">
-                            4-Digit OTP
+                            6-Digit Email OTP
                           </label>
                           <input
                             id="otpCodeInput"
                             type="text"
-                            maxLength={4}
+                            inputMode="numeric"
+                            pattern="\d{6}"
+                            maxLength={6}
                             className="form-control auth-input"
-                            placeholder="Enter 4-digit OTP"
+                            placeholder="Enter 6-digit OTP from your email"
                             required
-                            value={otpCode}
-                            onChange={(e) => setOtpCode(e.target.value)}
+                            value={loginOtp}
+                            onChange={(e) => setLoginOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
                           />
                         </div>
+
+                        {signInMode === "forgot" && (
+                          <div className="row gx-3 gy-2 mb-2">
+                            <div className="col-12 col-sm-6">
+                              <label htmlFor="resetNewPass" className="form-label auth-label">
+                                New Password
+                              </label>
+                              <SecretInput
+                                id="resetNewPass"
+                                className="form-control auth-input"
+                                placeholder="Min 6 characters"
+                                minLength={6}
+                                required
+                                value={resetNewPass}
+                                onChange={(e) => setResetNewPass(e.target.value)}
+                              />
+                            </div>
+                            <div className="col-12 col-sm-6">
+                              <label htmlFor="resetConfirmPass" className="form-label auth-label">
+                                Confirm Password
+                              </label>
+                              <SecretInput
+                                id="resetConfirmPass"
+                                className="form-control auth-input"
+                                placeholder="Re-enter password"
+                                minLength={6}
+                                required
+                                value={resetConfirmPass}
+                                onChange={(e) => setResetConfirmPass(e.target.value)}
+                              />
+                            </div>
+                            {resetPassMismatch && (
+                              <div className="col-12">
+                                <small className="fw-semibold" style={{ color: "var(--crimson)", fontSize: "0.78rem" }}>
+                                  Passwords do not match.
+                                </small>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -879,42 +1214,55 @@ export default function LoginPage() {
                           Keep me signed in
                         </label>
                       </div>
-                    </div>
-
-                    <button type="submit" disabled={busy} className="btn-primary-brand auth-submit-btn w-100 justify-content-center mb-2">
-                      {busy ? "Signing In..." : "Sign In to MarinaMarket →"}
-                    </button>
-
-                    <div className="d-flex align-items-center gap-2 my-2">
-                      <hr className="flex-grow-1 my-1" style={{ borderColor: "var(--border-light)" }} />
-                      <span style={{ color: "var(--text-muted)", fontSize: "0.78rem" }}>or continue quickly</span>
-                      <hr className="flex-grow-1 my-1" style={{ borderColor: "var(--border-light)" }} />
-                    </div>
-
-                    <div className="row gx-3 gy-2">
-                      <div className="col-7">
+                      {signInMode === "forgot" && (
                         <button
                           type="button"
-                          className="auth-social-btn w-100 d-inline-flex align-items-center justify-content-center gap-2"
-                          onClick={() => setGoogleModalIntent("signin")}
+                          className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
+                          style={{ color: "var(--text-muted)", fontSize: "0.78rem" }}
+                          onClick={() => {
+                            setAuthError("");
+                            setOtpFeedback("");
+                            setSignInMode("password");
+                          }}
                         >
-                          <GoogleSvg />
-                          <span>Sign in with Google</span>
+                          &larr; Back to Password Login
                         </button>
-                      </div>
-                      <div className="col-5">
-                        <Link
-                          to="/shop"
-                          className="auth-social-btn w-100 d-inline-flex align-items-center justify-content-center text-decoration-none"
-                        >
-                          <span className="d-none d-sm-inline">Browse as&nbsp;</span>Guest
-                        </Link>
-                      </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={busy || (signInMode === "forgot" && resetPassMismatch)}
+                      className="btn-primary-brand auth-submit-btn w-100 justify-content-center mb-2"
+                    >
+                      {busy
+                        ? "Please wait..."
+                        : signInMode === "forgot"
+                          ? "Reset Password & Sign In →"
+                          : signInMode === "otp"
+                            ? "Verify OTP & Sign In →"
+                            : "Sign In to MarinaMarket →"}
+                    </button>
+
+                    <div className="mt-3 pt-2 border-top d-flex align-items-center justify-content-between gap-2">
+                      <small style={{ color: "var(--text-muted)", fontSize: "0.76rem" }}>
+                        Browsing first? Guests can add to Cart &amp; Favourites.
+                      </small>
+                      <Link
+                        to="/shop"
+                        className="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold flex-shrink-0"
+                        style={{ fontSize: "0.76rem" }}
+                      >
+                        Continue as Guest
+                      </Link>
                     </div>
                   </form>
                 ) : (
                   <form id="signUpForm" autoComplete="off" onSubmit={handleSignUpSubmit}>
-                    <h2 className="auth-heading mb-3">Create Your Account</h2>
+                    <h2 className="auth-heading mb-1">Create Verified Account</h2>
+                    <p className="mb-3" style={{ color: "var(--text-muted)", fontSize: "0.8rem" }}>
+                      One account per verified email address. Click Send OTP to verify your inbox.
+                    </p>
                     <div className="row gx-3 gy-2">
                       <div className="col-12 col-sm-6">
                         <label htmlFor="regName" className="form-label auth-label">
@@ -944,22 +1292,55 @@ export default function LoginPage() {
                           onChange={(e) => setRegPhone(e.target.value)}
                         />
                       </div>
-                      <div className="col-12 col-sm-8">
+                      <div className="col-12">
                         <label htmlFor="regEmail" className="form-label auth-label">
-                          Email Address
+                          Real Email Address
+                        </label>
+                        <div className="input-group auth-input-group">
+                          <input
+                            id="regEmail"
+                            name="kpk_cust_signup_field"
+                            type="email"
+                            className="form-control auth-input"
+                            placeholder="yourname@domain.com"
+                            autoComplete="new-password"
+                            data-lpignore="true"
+                            data-1p-ignore="true"
+                            data-bwignore="true"
+                            data-form-type="other"
+                            required
+                            value={regEmail}
+                            onChange={(e) => setRegEmail(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-dark auth-group-btn"
+                            id="sendSignupOtpBtn"
+                            disabled={otpSending}
+                            onClick={() => handleSendCustomerOtp(regEmail, "signup")}
+                          >
+                            {otpSending ? "Sending..." : "Send OTP"}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="col-12 col-sm-6">
+                        <label htmlFor="regOtp" className="form-label auth-label">
+                          6-Digit Email OTP
                         </label>
                         <input
-                          id="regEmail"
-                          type="email"
+                          id="regOtp"
+                          type="text"
+                          inputMode="numeric"
+                          pattern="\d{6}"
+                          maxLength={6}
                           className="form-control auth-input"
-                          placeholder="Email address"
-                          autoComplete="off"
+                          placeholder="Enter 6-digit email OTP"
                           required
-                          value={regEmail}
-                          onChange={(e) => setRegEmail(e.target.value)}
+                          value={regOtp}
+                          onChange={(e) => setRegOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
                         />
                       </div>
-                      <div className="col-12 col-sm-4">
+                      <div className="col-12 col-sm-6">
                         <label htmlFor="regPin" className="form-label auth-label">
                           Pincode
                         </label>
@@ -990,12 +1371,10 @@ export default function LoginPage() {
                         <label htmlFor="regPassword" className="form-label auth-label">
                           Create Password
                         </label>
-                        <input
+                        <SecretInput
                           id="regPassword"
-                          type="password"
                           className="form-control auth-input"
                           placeholder="Min 6 characters"
-                          autoComplete="new-password"
                           minLength={6}
                           required
                           value={regPassword}
@@ -1006,12 +1385,10 @@ export default function LoginPage() {
                         <label htmlFor="regConfirmPassword" className="form-label auth-label">
                           Confirm Password
                         </label>
-                        <input
+                        <SecretInput
                           id="regConfirmPassword"
-                          type="password"
                           className="form-control auth-input"
                           placeholder="Re-enter password"
-                          autoComplete="new-password"
                           minLength={6}
                           required
                           value={regConfirmPassword}
@@ -1027,23 +1404,12 @@ export default function LoginPage() {
                       )}
                     </div>
 
-                    <button type="submit" disabled={busy} className="btn-primary-brand auth-submit-btn w-100 justify-content-center mt-3">
-                      {busy ? "Creating Account..." : "Create Account & Start Shopping →"}
-                    </button>
-
-                    <div className="d-flex align-items-center gap-2 my-2">
-                      <hr className="flex-grow-1 my-1" style={{ borderColor: "var(--border-light)" }} />
-                      <span style={{ color: "var(--text-muted)", fontSize: "0.78rem" }}>or quick sign up</span>
-                      <hr className="flex-grow-1 my-1" style={{ borderColor: "var(--border-light)" }} />
-                    </div>
-
                     <button
-                      type="button"
-                      className="auth-social-btn w-100 d-inline-flex align-items-center justify-content-center gap-2"
-                      onClick={() => setGoogleModalIntent("signup")}
+                      type="submit"
+                      disabled={busy || passMismatch}
+                      className="btn-primary-brand auth-submit-btn w-100 justify-content-center mt-3"
                     >
-                      <GoogleSvg />
-                      <span>Continue with Google Account</span>
+                      {busy ? "Verifying & Creating Account..." : "Verify Email & Create Account →"}
                     </button>
                   </form>
                 )}
@@ -1052,93 +1418,6 @@ export default function LoginPage() {
           </div>
         </div>
       </div>
-
-      {/* Google Account Chooser Modal */}
-      {googleModalIntent && (
-        <>
-          <div
-            className="modal fade show d-block"
-            id="googleAccountModal"
-            tabIndex="-1"
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setGoogleModalIntent(null);
-            }}
-          >
-            <div className="modal-dialog modal-dialog-centered modal-sm">
-              <div className="modal-content rounded-4 border-0 shadow-lg p-4">
-                <div className="d-flex align-items-center justify-content-between mb-3">
-                  <div className="d-flex align-items-center gap-2">
-                    <GoogleSvg width={20} height={20} />
-                    <strong id="googleModalTitle" style={{ fontSize: "0.95rem", color: "var(--obsidian)" }}>
-                      {googleModalIntent === "signup" ? "Continue with Google" : "Sign in with Google"}
-                    </strong>
-                  </div>
-                  <button type="button" className="btn-close" aria-label="Close" onClick={() => setGoogleModalIntent(null)} />
-                </div>
-
-                <div className="d-flex flex-column gap-2 mb-3">
-                  <button
-                    type="button"
-                    className="btn btn-light border rounded-3 text-start d-flex align-items-center gap-2 p-2"
-                    onClick={() => handleGooglePick("Priya Sundar", "priya.sundar@gmail.com", "+91 86086 08292")}
-                  >
-                    <span
-                      className="rounded-circle text-white fw-bold d-inline-flex align-items-center justify-content-center flex-shrink-0"
-                      style={{ width: "32px", height: "32px", background: "var(--crimson)" }}
-                    >
-                      P
-                    </span>
-                    <span className="lh-sm">
-                      <strong className="d-block small">Priya Sundar</strong>
-                      <small className="text-muted">priya.sundar@gmail.com</small>
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    className="btn btn-light border rounded-3 text-start d-flex align-items-center gap-2 p-2"
-                    onClick={() => handleGooglePick("Ramesh Kumar", "ramesh.k@gmail.com", "+91 98401 44521")}
-                  >
-                    <span
-                      className="rounded-circle text-white fw-bold d-inline-flex align-items-center justify-content-center flex-shrink-0"
-                      style={{ width: "32px", height: "32px", background: "#1d4ed8" }}
-                    >
-                      R
-                    </span>
-                    <span className="lh-sm">
-                      <strong className="d-block small">Ramesh Kumar</strong>
-                      <small className="text-muted">ramesh.k@gmail.com</small>
-                    </span>
-                  </button>
-                </div>
-
-                <form id="customGoogleEmailForm" className="border-top pt-3" onSubmit={handleCustomGoogle}>
-                  <label className="form-label small fw-semibold mb-1" htmlFor="customGoogleEmail">
-                    Or use another Gmail
-                  </label>
-                  <div className="input-group input-group-sm">
-                    <input
-                      id="customGoogleEmail"
-                      type="email"
-                      className="form-control"
-                      placeholder="name@gmail.com"
-                      required
-                      value={customGoogleEmail}
-                      onChange={(e) => setCustomGoogleEmail(e.target.value)}
-                    />
-                    <button type="submit" className="btn btn-dark fw-semibold">
-                      Continue
-                    </button>
-                  </div>
-                </form>
-              </div>
-            </div>
-          </div>
-          <div className="modal-backdrop fade show" onClick={() => setGoogleModalIntent(null)} />
-        </>
-      )}
     </main>
   );
 }
@@ -1156,9 +1435,9 @@ function ProfileOrderCard({ order, products, brand, isTrackingOpen = false, onTo
       style={
         isTrackingOpen
           ? {
-              borderColor: "var(--crimson)",
-              boxShadow: "0 10px 26px rgba(143, 22, 38, 0.14)"
-            }
+            borderColor: "var(--crimson)",
+            boxShadow: "0 10px 26px rgba(143, 22, 38, 0.14)"
+          }
           : { cursor: "pointer" }
       }
       onClick={onToggleTrack}
@@ -1173,7 +1452,7 @@ function ProfileOrderCard({ order, products, brand, isTrackingOpen = false, onTo
             </span>
           </div>
           <small className="text-muted" style={{ fontSize: "0.74rem" }}>
-            {order.createdAtLabel || "Recent Order"}
+            Ordered: {formatOrderDate(order)}
             {order.slot ? ` • ${order.slot}` : ""}
           </small>
         </div>
@@ -1190,9 +1469,8 @@ function ProfileOrderCard({ order, products, brand, isTrackingOpen = false, onTo
           </div>
           <button
             type="button"
-            className={`btn btn-sm rounded-pill px-3 py-1 fw-semibold ${
-              isTrackingOpen ? "btn-dark" : "btn-outline-danger"
-            }`}
+            className={`btn btn-sm rounded-pill px-3 py-1 fw-semibold ${isTrackingOpen ? "btn-dark" : "btn-outline-danger"
+              }`}
             style={{ fontSize: "0.72rem" }}
             onClick={(e) => {
               e.stopPropagation();
@@ -1278,7 +1556,7 @@ function ProfileOrderCard({ order, products, brand, isTrackingOpen = false, onTo
         <div className="d-flex align-items-center gap-2" onClick={(e) => e.stopPropagation()}>
           {isTrackingOpen && (
             <a
-              href={`https://wa.me/${(brand && brand.whatsappNumber) || "918608608292"}?text=${whatsappText}`}
+              href={`https://wa.me/${(brand && brand.whatsappNumber) || "918925189720"}?text=${whatsappText}`}
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-sm btn-outline-success rounded-pill px-2 py-0 fw-semibold"
@@ -1298,28 +1576,5 @@ function ProfileOrderCard({ order, products, brand, isTrackingOpen = false, onTo
         </div>
       </div>
     </article>
-  );
-}
-
-function GoogleSvg({ width = 17, height = 17 }) {
-  return (
-    <svg viewBox="0 0 24 24" width={width} height={height} aria-hidden="true">
-      <path
-        fill="#EA4335"
-        d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.8-5.4 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12S6.8 21.5 12 21.5c6.9 0 9.1-4.8 9.1-7.3 0-.5-.1-.9-.1-1.3H12z"
-      />
-      <path
-        fill="#34A853"
-        d="M3.6 7.4l3.2 2.3C7.7 7.6 9.7 6.1 12 6.1c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5 8.3 2.5 5.1 4.6 3.6 7.4z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M12 21.5c2.6 0 4.8-.9 6.4-2.3l-3-2.5c-.8.6-1.9 1-3.4 1-3.8 0-5.1-2.5-5.4-3.8l-3.2 2.5c1.5 3 4.6 5.1 8.6 5.1z"
-      />
-      <path
-        fill="#4285F4"
-        d="M21.1 12.9c0-.6-.1-1-.1-1.4H12v3.9h5.4c-.3 1.4-1.1 2.5-2.2 3.2l3 2.5c1.8-1.7 2.9-4.1 2.9-8.2z"
-      />
-    </svg>
   );
 }

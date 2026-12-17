@@ -1,13 +1,40 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { api, getAuthToken } from "../api/client";
 import ProductCard from "../components/ProductCard";
 import { useStore } from "../context/StoreContext";
 import { bind3DTilt, refreshScrollReveals } from "../utils/animations";
+import { formatOfferValidityLabel, getEffectivePrice, isOfferActiveNow } from "../utils/pricing";
 
 export default function ShopPage() {
-  const { storefront } = useStore();
+  const { storefront, user, showToast } = useStore();
   const { categories, products } = storefront;
   const [searchParams] = useSearchParams();
+  const [isNewUserEligible, setIsNewUserEligible] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!user || !getAuthToken()) {
+      setIsNewUserEligible(true);
+      return undefined;
+    }
+    api
+      .getNewUserOffers()
+      .then((res) => {
+        if (!cancelled) setIsNewUserEligible(Boolean(res && res.eligible !== false));
+      })
+      .catch(() => {
+        if (!cancelled) setIsNewUserEligible(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const activeNewUserOffers = useMemo(() => {
+    if (!isNewUserEligible) return [];
+    return (storefront.newUserOffers || []).filter((o) => isOfferActiveNow(o));
+  }, [storefront.newUserOffers, isNewUserEligible]);
 
   const [activeCategory, setActiveCategory] = useState(searchParams.get("category") || "all");
   const [activeVariety, setActiveVariety] = useState(searchParams.get("variety") || "all");
@@ -39,8 +66,8 @@ export default function ShopPage() {
     })
     .slice();
 
-  if (sortMode === "price-asc") filtered.sort((a, b) => a.price - b.price);
-  else if (sortMode === "price-desc") filtered.sort((a, b) => b.price - a.price);
+  if (sortMode === "price-asc") filtered.sort((a, b) => getEffectivePrice(a) - getEffectivePrice(b));
+  else if (sortMode === "price-desc") filtered.sort((a, b) => getEffectivePrice(b) - getEffectivePrice(a));
   else if (sortMode === "rating") filtered.sort((a, b) => b.rating - a.rating);
   else filtered.sort((a, b) => (b.mostSold ? 1 : 0) - (a.mostSold ? 1 : 0));
 
@@ -112,6 +139,40 @@ export default function ShopPage() {
               </select>
             </div>
           </div>
+
+          {activeNewUserOffers.length > 0 && (
+            <div
+              className="p-3 rounded-4 border mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
+              style={{
+                background: "linear-gradient(135deg, #fffaf0 0%, #fff1f2 100%)",
+                borderColor: "rgba(212, 164, 72, 0.55)"
+              }}
+            >
+              {activeNewUserOffers.slice(0, 1).map((o) => (
+                <React.Fragment key={o.id || o.code}>
+                  <div>
+                    <span className="badge rounded-pill text-bg-danger me-2">
+                      NEW USER &bull; {o.discountPercent}% OFF
+                    </span>
+                    <strong className="small text-dark">{o.title}</strong>{" "}
+                    <span className="small text-muted">
+                      &bull; Use code <strong>{o.code}</strong> ({formatOfferValidityLabel(o)})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-dark rounded-pill px-3 fw-semibold"
+                    onClick={() => {
+                      if (navigator.clipboard) navigator.clipboard.writeText(o.code).catch(() => {});
+                      showToast(`Copied ${o.code} (${o.discountPercent}% OFF) — apply at checkout!`);
+                    }}
+                  >
+                    Copy {o.code}
+                  </button>
+                </React.Fragment>
+              ))}
+            </div>
+          )}
 
           <div className="small mb-3" style={{ color: "var(--text-muted)" }} id="shopResultsCount">
             Showing {filtered.length} fresh seafood {filtered.length === 1 ? "item" : "items"}

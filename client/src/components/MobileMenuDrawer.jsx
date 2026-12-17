@@ -62,9 +62,8 @@ export default function MobileMenuDrawer() {
                     to={item.to}
                     data-nav-page={item.key}
                     onClick={close}
-                    className={`d-flex align-items-center justify-content-between px-3 py-2 rounded-3 fw-semibold${
-                      isAct ? " text-white" : ""
-                    }`}
+                    className={`d-flex align-items-center justify-content-between px-3 py-2 rounded-3 fw-semibold${isAct ? " text-white" : ""
+                      }`}
                     style={isAct ? { background: "var(--crimson)" } : { color: "var(--obsidian)" }}
                   >
                     {item.label} <span>&rsaquo;</span>
@@ -85,7 +84,7 @@ export default function MobileMenuDrawer() {
               {user && user.name ? `My Profile (${user.name})` : "User Login / Account"}
             </Link>
             <a
-              href={`https://wa.me/${brand.whatsappNumber || "918608608292"}?text=Hello%20MarinaMarket!`}
+              href={`https://wa.me/${brand.whatsappNumber || "918925189720"}?text=Hello%20MarinaMarket!`}
               target="_blank"
               rel="noopener noreferrer"
               className="btn-whatsapp w-100 justify-content-center py-2"

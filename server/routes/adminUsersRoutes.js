@@ -11,6 +11,7 @@ const {
   normalizePermissions,
   clampPermissionsToGrantersScope
 } = require("../utils/adminPermissions");
+const { normalizeEmail, verifyRealEmailDomain } = require("../utils/emailValidator");
 
 const router = express.Router();
 
@@ -35,6 +36,71 @@ router.get("/me", requireAdmin, (req, res) => {
   });
 });
 
+router.post("/change-password", requireAdmin, async (req, res) => {
+  try {
+    const { currentPassword, newPassword, confirmPassword } = req.body || {};
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      return res.status(400).json({ error: "Current password, new password, and confirm password are required" });
+    }
+    if (String(newPassword).length < 6) {
+      return res.status(400).json({ error: "New password must be at least 6 characters" });
+    }
+    if (String(newPassword) !== String(confirmPassword)) {
+      return res.status(400).json({ error: "New password and Confirm password must match" });
+    }
+
+    const ctx = req.adminContext || {};
+    const cleanEmail = normalizeEmail(ctx.email);
+    const numericId = Number(ctx.id);
+    const found = Number.isFinite(numericId)
+      ? await query("SELECT * FROM users WHERE id = $1 AND role IN ('admin', 'staff') LIMIT 1", [numericId])
+      : await query("SELECT * FROM users WHERE LOWER(email) = $1 AND role IN ('admin', 'staff') LIMIT 1", [cleanEmail]);
+    const userRow = found.rows[0] || null;
+
+    const configuredAdminEmail = normalizeEmail(process.env.ADMIN_EMAIL);
+    const allowedPasscodes = String(process.env.ADMIN_PASSCODES || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    let verified = false;
+    if (userRow && userRow.password_hash) {
+      verified = await bcrypt.compare(String(currentPassword), userRow.password_hash);
+    }
+    if (
+      !verified &&
+      cleanEmail &&
+      cleanEmail === configuredAdminEmail &&
+      allowedPasscodes.includes(String(currentPassword)) &&
+      (!userRow || !userRow.password_changed_at)
+    ) {
+      verified = true;
+    }
+
+    if (!verified) {
+      return res.status(401).json({ error: "Current password is incorrect" });
+    }
+
+    const nextHash = await bcrypt.hash(String(newPassword), 10);
+    if (userRow) {
+      await query(
+        "UPDATE users SET password_hash = $1, password_changed_at = NOW(), updated_at = NOW() WHERE id = $2",
+        [nextHash, userRow.id]
+      );
+    } else if (cleanEmail) {
+      await query(
+        `INSERT INTO users (name, email, phone, pincode, password_hash, role, provider, is_super_admin, password_changed_at)
+         VALUES ($1, $2, '', '', $3, 'admin', 'local', TRUE, NOW())`,
+        [ctx.name || "Owner", cleanEmail, nextHash]
+      );
+    }
+
+    return res.json({ ok: true, message: "Portal password updated successfully!" });
+  } catch (err) {
+    return res.status(500).json({ error: "Failed to change portal password" });
+  }
+});
+
 router.get("/users", requirePermission("users", "read"), async (_req, res) => {
   try {
     const result = await query(
@@ -56,16 +122,21 @@ router.post("/users", requirePermission("users", "create"), async (req, res) => 
   try {
     const { name, email, phone, password, permissions } = req.body || {};
     const cleanName = String(name || "").trim();
-    const cleanEmail = String(email || "").trim().toLowerCase();
     const cleanPass = String(password || "").trim();
-    if (!cleanName || !cleanEmail || !cleanPass) {
+    if (!cleanName || !email || !cleanPass) {
       return res.status(400).json({ error: "Name, email, and password are required" });
     }
     if (cleanPass.length < 6) {
       return res.status(400).json({ error: "Password must be at least 6 characters" });
     }
 
-    const existing = await query("SELECT id FROM users WHERE email = $1 LIMIT 1", [cleanEmail]);
+    const domainCheck = await verifyRealEmailDomain(email);
+    if (!domainCheck.valid) {
+      return res.status(400).json({ error: domainCheck.error });
+    }
+    const cleanEmail = domainCheck.email;
+
+    const existing = await query("SELECT id FROM users WHERE LOWER(email) = $1 LIMIT 1", [cleanEmail]);
     if (existing.rows.length > 0) {
       return res.status(409).json({ error: "An account with this email already exists" });
     }

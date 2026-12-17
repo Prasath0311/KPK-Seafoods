@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { getAuthToken } from "../api/client";
 import ProductCard from "../components/ProductCard";
 import { useStore } from "../context/StoreContext";
 import { bind3DTilt, refreshScrollReveals } from "../utils/animations";
 import { resolveAssetUrl } from "../utils/assetUrl";
+import { getEffectivePrice, hasProductOffer } from "../utils/pricing";
 
 export default function ProductDetailPage() {
-  const { storefront, cart, wishlist, addToCart, toggleWishlist, openCart } = useStore();
+  const { storefront, cart, wishlist, user, addToCart, toggleWishlist, openCart, showToast } = useStore();
   const { products, categories, brand } = storefront;
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -50,7 +52,7 @@ export default function ProductDetailPage() {
   const catObj = categories.find((c) => c.id === product.category);
   const productImages =
     Array.isArray(product.images) && product.images.length
-      ? product.images.slice(0, 3)
+      ? product.images.slice(0, 4)
       : [product.image];
 
   const mediaItems = productImages.map((src, i) => ({
@@ -59,13 +61,23 @@ export default function ProductDetailPage() {
     label: `${product.name} view ${i + 1}`
   }));
 
-  if (product.video) {
+  const productVideos = (
+    Array.isArray(product.videos) && product.videos.length
+      ? product.videos
+      : product.video
+      ? [product.video]
+      : []
+  )
+    .filter(Boolean)
+    .slice(0, 2);
+
+  productVideos.forEach((vidSrc, idx) => {
     mediaItems.push({
       type: "video",
-      src: resolveAssetUrl(product.video),
-      label: "Product video"
+      src: resolveAssetUrl(vidSrc),
+      label: productVideos.length > 1 ? `Video ${idx + 1}` : "Video"
     });
-  }
+  });
 
   const activeMedia = mediaItems[activeMediaIdx] || mediaItems[0];
   const starCount = Math.min(5, Math.max(1, Math.round(Number(product.rating) || 5)));
@@ -77,7 +89,9 @@ export default function ProductDetailPage() {
 
   const cleaned = String(qtyInput || "").replace(/\D+/g, "");
   const safeQty = Math.min(25, Math.max(1, Math.floor(Number(cleaned) || 1)));
-  const subtotal = safeQty * product.price;
+  const unitPrice = getEffectivePrice(product);
+  const onOffer = hasProductOffer(product);
+  const subtotal = safeQty * unitPrice;
   const freeMin = Number((brand && brand.freeDeliveryMin) || 499);
   const isLiked = wishlist.includes(product.id);
   const inCartItem = cart.find((i) => i.id === product.id);
@@ -193,7 +207,7 @@ export default function ProductDetailPage() {
                           key={`vid-${idx}`}
                           type="button"
                           className={`detail-thumb-btn${activeMediaIdx === idx ? " active" : ""}`}
-                          aria-label="Play product video"
+                          aria-label={`Play ${m.label}`}
                           style={{
                             background: "var(--obsidian)",
                             color: "var(--gold-bright)",
@@ -202,7 +216,7 @@ export default function ProductDetailPage() {
                           }}
                           onClick={() => handleMediaClick(idx)}
                         >
-                          &#9654; Video
+                          &#9654; {m.label}
                         </button>
                       ) : (
                         <button
@@ -301,8 +315,18 @@ export default function ProductDetailPage() {
                     id="detailUnitPrice"
                     style={{ color: "var(--crimson-dark)", fontFamily: "'Playfair Display',serif" }}
                   >
-                    ₹{product.price}
+                    ₹{unitPrice}
                   </span>
+                  {onOffer && (
+                    <>
+                      <span className="text-decoration-line-through fw-semibold" style={{ color: "var(--text-muted)" }}>
+                        ₹{product.price}
+                      </span>
+                      <span className="badge rounded-pill bg-danger text-white" style={{ fontSize: "0.74rem" }}>
+                        {product.offerPercent}% OFF
+                      </span>
+                    </>
+                  )}
                   <span className="fw-semibold" id="detailUnitLabel" style={{ color: "var(--text-muted)" }}>
                     / {product.unit}
                   </span>
@@ -451,6 +475,11 @@ export default function ProductDetailPage() {
                         style={{ height: "46px", fontSize: "0.9rem" }}
                         onClick={() => {
                           addToCart(product.id, null, safeQty, { silent: true });
+                          if (!user || !getAuthToken()) {
+                            showToast("Please sign in to proceed to payment");
+                            navigate("/login?redirect=/checkout");
+                            return;
+                          }
                           navigate("/checkout");
                         }}
                       >
@@ -471,7 +500,7 @@ export default function ProductDetailPage() {
                           <span id="inCartQtyCount">
                             {inCartItem.qty} {product.unit}
                           </span>{" "}
-                          (<span id="inCartSubtotalNow">₹{inCartItem.qty * product.price}</span>)
+                          (<span id="inCartSubtotalNow">₹{inCartItem.qty * unitPrice}</span>)
                         </small>
                         <button
                           type="button"

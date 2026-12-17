@@ -25,20 +25,47 @@ function mapCategory(row) {
   };
 }
 
+function clampOfferPercent(value) {
+  const n = Math.floor(Number(value) || 0);
+  return Math.min(90, Math.max(0, n));
+}
+
+function computeOfferPrice(basePrice, offerPercent) {
+  const base = Number(basePrice) || 0;
+  const pct = clampOfferPercent(offerPercent);
+  if (pct <= 0 || base <= 0) return base;
+  return Math.max(1, Math.round((base * (100 - pct)) / 100));
+}
+
 function mapProduct(row) {
+  const price = Number(row.price);
+  const offerPercent = clampOfferPercent(row.offer_percent);
+  const videos = (
+    Array.isArray(row.videos) && row.videos.length
+      ? row.videos
+      : row.video
+      ? [row.video]
+      : []
+  )
+    .map((v) => String(v || "").trim())
+    .filter(Boolean)
+    .slice(0, 2);
   return {
     id: row.id,
     name: row.name,
     localName: row.local_name,
     category: row.category,
     variety: row.variety,
-    price: Number(row.price),
+    price,
+    offerPercent,
+    offerPrice: computeOfferPrice(price, offerPercent),
     unit: row.unit,
     rating: Number(row.rating),
     reviews: row.reviews,
     image: row.image,
-    images: Array.isArray(row.images) ? row.images : [row.image],
-    video: row.video || "",
+    images: Array.isArray(row.images) ? row.images.slice(0, 4) : [row.image],
+    video: videos[0] || "",
+    videos,
     badge: row.badge,
     mostSold: Boolean(row.most_sold),
     origin: row.origin,
@@ -50,7 +77,27 @@ function mapProduct(row) {
     prepNote: row.prep_note,
     description: row.description,
     story: row.story,
-    sortOrder: Number(row.sort_order) || 0
+    sortOrder: Number(row.sort_order) || 0,
+    shortDescription: row.short_description || "",
+    seoTitle: row.seo_title || "",
+    metaDescription: row.meta_description || "",
+    seoKeywords: Array.isArray(row.seo_keywords) ? row.seo_keywords : [],
+    imageAlt: row.image_alt || "",
+    faqs: Array.isArray(row.faqs) ? row.faqs : [],
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    status: row.status || "active",
+    available:
+      (row.status || "active") === "active" &&
+      (row.stock_qty === null || row.stock_qty === undefined || row.stock_qty > 0),
+    lowStock:
+      row.stock_qty !== null && row.stock_qty !== undefined && row.stock_qty > 0 && row.stock_qty <= 5
+  };
+}
+
+function mapProductAdmin(row) {
+  return {
+    ...mapProduct(row),
+    stockQty: row.stock_qty === null || row.stock_qty === undefined ? null : Number(row.stock_qty)
   };
 }
 
@@ -80,6 +127,7 @@ function mapOrder(row) {
     total: Number(row.total) || 0,
     method: row.method,
     status: row.status,
+    paymentStatus: row.payment_status || "unpaid",
     createdAtLabel: row.created_at_label,
     userId: row.user_id ? String(row.user_id) : null,
     userEmail: row.user_email || "",
@@ -139,14 +187,47 @@ function mapInquiry(row) {
   };
 }
 
+function mapPromoOffer(row) {
+  const scope =
+    row.scope === "customer"
+      ? "customer"
+      : row.scope === "new_user"
+      ? "new_user"
+      : "threshold";
+  const validUntil = row.valid_until ? new Date(row.valid_until).toISOString() : null;
+  const isExpired = Boolean(validUntil && new Date(validUntil).getTime() < Date.now());
+  return {
+    id: String(row.id),
+    code: String(row.code || "").toUpperCase(),
+    title: row.title || "",
+    discountPercent: Number(row.discount_percent) || 0,
+    scope,
+    customerId: row.customer_id !== null && row.customer_id !== undefined ? String(row.customer_id) : "",
+    customerEmail: row.customer_email || "",
+    customerName: row.customer_name || "",
+    minProductsQty: Number(row.min_products_qty) || 0,
+    minPurchaseAmount: Number(row.min_purchase_amount) || 0,
+    validDays: row.valid_days !== null && row.valid_days !== undefined ? Number(row.valid_days) : null,
+    validUntil,
+    isExpired,
+    active: Boolean(row.active),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
 module.exports = {
+  clampOfferPercent,
+  computeOfferPrice,
   mapBrand,
   mapCategory,
   mapProduct,
+  mapProductAdmin,
   mapVariety,
   mapOrder,
   mapReview,
   mapBlogPost,
   mapUser,
-  mapInquiry
+  mapInquiry,
+  mapPromoOffer
 };

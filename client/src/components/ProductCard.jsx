@@ -1,39 +1,53 @@
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/StoreContext";
 import { resolveAssetUrl } from "../utils/assetUrl";
+import { getEffectivePrice, hasProductOffer } from "../utils/pricing";
 
-export default function ProductCard({ product, extraClass = "reveal-stagger" }) {
-  const { cart, wishlist, addToCart, toggleWishlist } = useStore();
-  const [justAdded, setJustAdded] = useState(false);
-  const timerRef = useRef(null);
+function CartIconSvg() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
+      <circle cx="9" cy="21" r="1" />
+      <circle cx="20" cy="21" r="1" />
+      <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+    </svg>
+  );
+}
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
+export default function ProductCard({ product, extraClass = "reveal-stagger", showSuitability = false }) {
+  const { cart, wishlist, addToCart, decrementCart, toggleWishlist } = useStore();
 
   const isLiked = wishlist.includes(product.id);
   const detailHref = `/product?id=${encodeURIComponent(product.id)}`;
   const inCartItem = cart.find((item) => item.id === product.id);
-  const qtyNow = inCartItem ? inCartItem.qty : 1;
-
-  const handleAdd = (e) => {
-    addToCart(product.id, e.currentTarget, 1);
-    setJustAdded(true);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      setJustAdded(false);
-    }, 1150);
-  };
+  const qtyNow = inCartItem ? inCartItem.qty : 0;
+  const effectivePrice = getEffectivePrice(product);
+  const onOffer = hasProductOffer(product);
+  const bestForLine =
+    Array.isArray(product.cookingBest) && product.cookingBest.length
+      ? product.cookingBest.slice(0, 2).join(" • ")
+      : "";
 
   return (
     <div className={`col ${extraClass}`}>
       <article
-        className="product-card card-3d h-100 p-2 d-flex flex-column position-relative"
+        className={`product-card card-3d h-100 p-2 d-flex flex-column position-relative${
+          showSuitability ? " product-card--home" : ""
+        }`}
         data-product-id={product.id}
       >
+        {showSuitability && product.badge && (
+          <span className="product-card-badge">{product.badge}</span>
+        )}
+        {onOffer && (
+          <span
+            className="product-offer-badge"
+            aria-label={`${product.offerPercent}% OFF offer`}
+          >
+            {product.offerPercent}% OFF
+          </span>
+        )}
+
         <button
           type="button"
           className={`wishlist-btn${isLiked ? " active" : ""}`}
@@ -64,7 +78,7 @@ export default function ProductCard({ product, extraClass = "reveal-stagger" }) 
           className="product-thumb mb-2 text-decoration-none"
           aria-label={`View full details for ${product.name}`}
         >
-          <img src={resolveAssetUrl(product.image)} alt={product.name} loading="lazy" />
+          <img src={resolveAssetUrl(product.image)} alt={product.name} loading="lazy" decoding="async" />
         </Link>
 
         <div className="px-1 pb-1 d-flex flex-column flex-grow-1">
@@ -87,27 +101,73 @@ export default function ProductCard({ product, extraClass = "reveal-stagger" }) 
             </Link>
           </div>
 
+          {showSuitability && (product.localName || bestForLine) && (
+            <p className="product-quick-suit mb-2 text-truncate" title={bestForLine || product.localName}>
+              {bestForLine ? `Ideal for ${bestForLine}` : product.localName}
+            </p>
+          )}
+
           <div className="mt-auto d-flex align-items-center justify-content-between gap-2">
             <div className="product-price">
-              ₹{product.price}{" "}
-              <span className="fw-normal" style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+              ₹{effectivePrice}{" "}
+              {onOffer && (
+                <span
+                  className="text-decoration-line-through fw-normal me-1"
+                  style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}
+                >
+                  ₹{product.price}
+                </span>
+              )}
+              <span className="fw-normal product-unit-label" style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
                 / {product.unit}
               </span>
             </div>
-            <button
-              type="button"
-              className={`add-cart-btn${justAdded ? " is-added" : ""}`}
-              data-add-cart={product.id}
-              aria-label={`Add ${product.name} to cart`}
-              onClick={handleAdd}
-            >
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.1">
-                <circle cx="9" cy="21" r="1" />
-                <circle cx="20" cy="21" r="1" />
-                <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-              </svg>
-              <span>{justAdded ? `In Cart (${qtyNow}) ✓` : "Add to Cart"}</span>
-            </button>
+            {showSuitability ? (
+              qtyNow > 0 ? (
+                <div className="product-qty-stepper" aria-label={`Adjust ${product.name} quantity`}>
+                  <button
+                    type="button"
+                    className="qty-step-btn"
+                    aria-label={`Remove one ${product.name}`}
+                    onClick={() => decrementCart(product.id)}
+                  >
+                    &minus;
+                  </button>
+                  <span className="qty-step-val">{qtyNow}</span>
+                  <button
+                    type="button"
+                    className="qty-step-btn"
+                    aria-label={`Add one more ${product.name}`}
+                    onClick={(e) => addToCart(product.id, e.currentTarget, 1, { silent: true })}
+                  >
+                    +
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="add-cart-btn add-cart-icon-btn"
+                  data-add-cart={product.id}
+                  title={`Add ${product.name} to cart`}
+                  aria-label={`Add ${product.name} to cart`}
+                  onClick={(e) => addToCart(product.id, e.currentTarget, 1)}
+                >
+                  <CartIconSvg />
+                  <span className="d-none d-lg-inline">Add to Cart</span>
+                </button>
+              )
+            ) : (
+              <button
+                type="button"
+                className="add-cart-btn"
+                data-add-cart={product.id}
+                aria-label={`Add ${product.name} to cart`}
+                onClick={(e) => addToCart(product.id, e.currentTarget, 1)}
+              >
+                <CartIconSvg />
+                <span>Add to Cart</span>
+              </button>
+            )}
           </div>
         </div>
       </article>

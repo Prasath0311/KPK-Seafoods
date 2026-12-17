@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import ProductCard from "../components/ProductCard";
+import HomeCuratedSections from "../components/HomeCuratedSections";
+import HomeOfferPopover from "../components/HomeOfferPopover";
 import SeafoodLifestyleSection from "../components/SeafoodLifestyleSection";
 import { useStore } from "../context/StoreContext";
 import { bind3DTilt, refreshScrollReveals } from "../utils/animations";
@@ -110,6 +112,8 @@ export default function HomePage() {
                       src="/assets/images/hero-platter.webp"
                       alt="Fresh mackerel, salmon steaks, jumbo prawns, and squid on ice"
                       className="hero-showcase-img d-block mx-auto"
+                      fetchPriority="high"
+                      decoding="async"
                     />
                     <div className="hero-float-badge badge-top" aria-hidden="true">
                       <span className="hero-float-dot" />
@@ -188,7 +192,7 @@ export default function HomePage() {
                     className="category-card card-3d h-100 p-2 pb-3 d-flex flex-column align-items-center text-center"
                   >
                     <div className="category-thumb mb-2">
-                      <img src={resolveAssetUrl(c.image || "/assets/images/fish-king.webp")} alt={c.name} loading="lazy" />
+                      <img src={resolveAssetUrl(c.image || "/assets/images/fish-king.webp")} alt={c.name} loading="lazy" decoding="async" />
                     </div>
                     <span className="fw-semibold" style={{ fontSize: "0.88rem", color: "var(--obsidian)" }}>
                       {c.name}
@@ -239,6 +243,9 @@ export default function HomePage() {
             </div>
           </div>
         </section>
+
+        {/* Random 8-Item Quick Catch Selection */}
+        <HomeCuratedSections products={products} />
 
         {/* NEW SECTION: OUR SEAFOOD LIFESTYLE (From Our Market to Your Table) */}
         <SeafoodLifestyleSection />
@@ -430,7 +437,7 @@ export default function HomePage() {
                 <div key={v.id} className="col reveal-stagger">
                   <Link to={v.link} className="variety-card card-3d h-100 d-flex flex-column overflow-hidden">
                     <div className="variety-thumb">
-                      <img src={resolveAssetUrl(v.image)} alt={v.name} loading="lazy" />
+                      <img src={resolveAssetUrl(v.image)} alt={v.name} loading="lazy" decoding="async" />
                     </div>
                     <div className="p-3 bg-white d-flex align-items-center justify-content-between gap-2 mt-auto">
                       <span className="fw-bold" style={{ fontSize: "0.9rem", color: "var(--obsidian)" }}>
@@ -447,6 +454,7 @@ export default function HomePage() {
           </div>
         </section>
       </main>
+      <HomeOfferPopover />
     </>
   );
 }

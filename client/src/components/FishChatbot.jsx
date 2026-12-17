@@ -1,13 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { useStore } from "../context/StoreContext";
+import { resolveAssetUrl } from "../utils/assetUrl";
+import { getEffectivePrice, hasProductOffer } from "../utils/pricing";
+import { getVisitorId } from "../utils/tracker";
 
 const CHAT_STORAGE_KEY = "MarinaMarket_chat_history_v1";
 
 const DEFAULT_MESSAGES = [
   {
     sender: "bot",
-    text: "Hi there! I'm Finley, your MarinaMarket seafood buddy. Looking for today's freshest catch or delivery info?"
+    text: "Hi! I'm Finley, your seafood assistant. Ask me about live catches, offers, cuts, recipes, delivery pincodes, or tracking your order."
   }
 ];
 
@@ -18,47 +22,8 @@ function loadChatHistory() {
       const parsed = JSON.parse(saved);
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
-  } catch (_) {}
+  } catch (_) { }
   return [...DEFAULT_MESSAGES];
-}
-
-function getLocalFallbackReply(userText, brand) {
-  const q = userText.toLowerCase();
-  const freeMin = Number((brand && brand.freeDeliveryMin) || 499);
-  const phone = (brand && brand.phone) || "+91 86086 08292";
-  const email = (brand && brand.email) || "support@MarinaMarket.in";
-  const address =
-    (brand && brand.address) ||
-    "89/20, Arunachallam St, Chintadripet, Chennai, Greater Chennai, Tamil Nadu 600002";
-
-  if (q.includes("delivery") || q.includes("free") || q.includes("shipping") || q.includes("499")) {
-    return `We offer FREE Home Delivery on all orders above ₹${freeMin}! Orders below ₹${freeMin} carry a small ₹40 cold-chain delivery fee, delivered within 90–120 minutes.`;
-  }
-  if (q.includes("best") || q.includes("popular") || q.includes("most sold") || q.includes("recommend")) {
-    return "Our most-loved catches today: King Fish (₹299/kg, ★4.8), Jumbo Prawns (₹599/kg, ★4.8), Rohu Fish (₹199/kg), and Tilapia (₹249/kg). Want to browse the Shop page?";
-  }
-  if (q.includes("prawn") || q.includes("shrimp")) {
-    return "Jumbo Tiger Prawns are ₹599/kg — freshly caught, hygienically cleaned, and deveined on request!";
-  }
-  if (q.includes("king") || q.includes("seer") || q.includes("vanjaram")) {
-    return "King Fish (Seer / Vanjaram) is ₹299/kg today with a 4.8★ rating from 12k+ orders. Ideal for steaks and tawa fry!";
-  }
-  if (q.includes("salmon") || q.includes("crab") || q.includes("squid")) {
-    return "We stock Atlantic Salmon Steaks (₹1299/kg), Blue Swimmer Crabs (₹449/kg), and Whole Cleaned Squid (₹389/kg).";
-  }
-  if (q.includes("clean") || q.includes("hygien") || q.includes("fresh") || q.includes("cut")) {
-    return "100% chemical-free & antibiotic-free! Every order is descaled, gutted, washed in RO water, and vacuum-sealed on ice before dispatch.";
-  }
-  if (q.includes("contact") || q.includes("phone") || q.includes("address") || q.includes("where") || q.includes("whatsapp")) {
-    return `Reach us at ${phone}, email ${email}, or visit ${address}. You can also tap the green WhatsApp icon above me!`;
-  }
-  if (q.includes("order") || q.includes("track")) {
-    return `Your catch is packed chilled right after checkout! Share your order ID on WhatsApp (${phone}) for instant live rider tracking.`;
-  }
-  if (q.includes("hello") || q.includes("hi") || q.includes("hey")) {
-    return `Splashy hello! Ask me about today's fish prices, free ₹${freeMin}+ delivery, custom cuts, or our Chennai store.`;
-  }
-  return `Great question! You can explore all fresh catches on our Shop page, enjoy free delivery above ₹${freeMin}, or message our team anytime at ${phone}.`;
 }
 
 function FishMascotSvg({ idPrefix }) {
@@ -132,22 +97,33 @@ function FishMascotSvg({ idPrefix }) {
 }
 
 export default function FishChatbot() {
-  const { storefront } = useStore();
+  const { storefront, cart, user, addToCart } = useStore();
   const { brand } = storefront;
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState(loadChatHistory);
   const [inputVal, setInputVal] = useState("");
+  const [sending, setSending] = useState(false);
+  const [aiPowered, setAiPowered] = useState(false);
   const msgEndRef = useRef(null);
   const inputRef = useRef(null);
 
   useEffect(() => {
+    api
+      .getChatStatus()
+      .then((s) => {
+        if (s && typeof s.aiEnabled === "boolean") setAiPowered(s.aiEnabled);
+      })
+      .catch(() => { });
+  }, []);
+
+  useEffect(() => {
     try {
       sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages.slice(-24)));
-    } catch (_) {}
+    } catch (_) { }
     if (msgEndRef.current) {
       msgEndRef.current.scrollTop = msgEndRef.current.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, sending]);
 
   useEffect(() => {
     if (open) {
@@ -158,29 +134,69 @@ export default function FishChatbot() {
 
   const sendUserMessage = async (text) => {
     const clean = text.trim();
-    if (!clean) return;
+    if (!clean || sending) return;
+
+    const recentHistory = messages
+      .slice(-8)
+      .filter((m) => m && typeof m.text === "string" && m.text.trim())
+      .map((m) => ({
+        role: m.sender === "bot" ? "assistant" : "user",
+        text: m.text
+      }));
+
     setMessages((prev) => [...prev, { sender: "user", text: clean }]);
+    setSending(true);
 
     try {
-      const res = await api.sendChatMessage(clean);
-      setTimeout(() => {
-        setMessages((prev) => [
-          ...prev,
-          { sender: "bot", text: (res && res.reply) || getLocalFallbackReply(clean, brand) }
-        ]);
-      }, 280);
-    } catch (_) {
-      setTimeout(() => {
-        setMessages((prev) => [...prev, { sender: "bot", text: getLocalFallbackReply(clean, brand) }]);
-      }, 280);
+      const res = await api.sendChatMessage({
+        message: clean,
+        history: recentHistory,
+        cart: cart.map((i) => ({ id: i.id, qty: i.qty })),
+        pincode: (user && user.pincode) || "",
+        visitorId: getVisitorId()
+      });
+
+      if (res && typeof res.aiPowered === "boolean") {
+        setAiPowered(res.aiPowered);
+      }
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          sender: "bot",
+          text: (res && res.reply) || "Please explore our live catch on the Shop page.",
+          products: Array.isArray(res && res.products) ? res.products : [],
+          followUps: Array.isArray(res && res.followUps) ? res.followUps : []
+        }
+      ]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          sender: "bot",
+          text: (err && err.message) || "Sorry, I couldn't reach the server right now. Please try again in a moment."
+        }
+      ]);
+    } finally {
+      setSending(false);
     }
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (sending) return;
     const val = inputVal;
     setInputVal("");
     sendUserMessage(val);
+  };
+
+  const handleResetChat = () => {
+    if (sending) return;
+    const fresh = [...DEFAULT_MESSAGES];
+    setMessages(fresh);
+    try {
+      sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(fresh));
+    } catch (_) { }
   };
 
   const freeMin = Number((brand && brand.freeDeliveryMin) || 499);
@@ -190,7 +206,7 @@ export default function FishChatbot() {
       <div id="MarinaMarket-floating-dock" className="floating-support-dock">
         <a
           className="whatsapp-fab"
-          href={`https://wa.me/${brand.whatsappNumber || "918608608292"}?text=Hello%20MarinaMarket%20Fish%20Market!%20I%20would%20like%20to%20order%20fresh%20seafood.`}
+          href={`https://wa.me/${brand.whatsappNumber || "918925189720"}?text=Hello%20MarinaMarket%20Fish%20Market!%20I%20would%20like%20to%20order%20fresh%20seafood.`}
           target="_blank"
           rel="noopener noreferrer"
           title="Chat on WhatsApp"
@@ -236,38 +252,128 @@ export default function FishChatbot() {
             </div>
             <div>
               <h6 className="mb-0 fw-bold" style={{ color: "var(--gold-bright)", fontSize: "0.9rem" }}>
-                Finley • Fish Assistant
+                Finley &bull; Seafood AI
               </h6>
               <span style={{ fontSize: "0.7rem", color: "#f5e6c8" }}>
                 <span className="bubble-status-dot" />
-                Online • Blinking live
+                {aiPowered ? "Powered by Gemini AI" : "Online • Live Store Guide"}
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            className="btn btn-sm rounded-circle text-white border-0"
-            style={{ width: "28px", height: "28px", background: "rgba(255,255,255,0.18)" }}
-            id="fishChatClose"
-            aria-label="Close chat"
-            onClick={() => setOpen(false)}
-          >
-            &times;
-          </button>
+          <div className="d-flex align-items-center gap-1">
+            <button
+              type="button"
+              className="btn btn-sm rounded-pill text-white border-0 px-2"
+              style={{ height: "26px", fontSize: "0.68rem", background: "rgba(255,255,255,0.14)" }}
+              title="Reset chat"
+              aria-label="Reset chat"
+              onClick={handleResetChat}
+            >
+              New
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm rounded-circle text-white border-0"
+              style={{ width: "28px", height: "28px", background: "rgba(255,255,255,0.18)" }}
+              id="fishChatClose"
+              aria-label="Close chat"
+              onClick={() => setOpen(false)}
+            >
+              &times;
+            </button>
+          </div>
         </div>
 
         <div className="fish-chat-messages" id="fishChatMessages" ref={msgEndRef}>
           {messages.map((m, i) => (
-            <div key={i} className={`chat-msg ${m.sender === "user" ? "user" : "bot"}`}>
-              {m.text}
-            </div>
+            <React.Fragment key={i}>
+              <div className={`chat-msg ${m.sender === "user" ? "user" : "bot"}`}>
+                {m.text}
+              </div>
+
+              {m.sender === "bot" && Array.isArray(m.products) && m.products.length > 0 && (
+                <div className="d-flex flex-column gap-1" style={{ maxWidth: "92%" }}>
+                  {m.products.map((prod) => {
+                    const effective = getEffectivePrice(prod);
+                    const onOffer = hasProductOffer(prod);
+                    return (
+                      <div key={prod.id} className="chat-prod-card">
+                        <Link
+                          to={`/product?id=${encodeURIComponent(prod.id)}`}
+                          onClick={() => setOpen(false)}
+                          className="d-flex align-items-center gap-2 text-decoration-none flex-grow-1 min-w-0"
+                        >
+                          <img
+                            src={resolveAssetUrl(prod.image)}
+                            alt={prod.name}
+                            style={{ width: "38px", height: "30px", objectFit: "contain", flexShrink: 0 }}
+                          />
+                          <div className="min-w-0">
+                            <div className="fw-bold text-truncate" style={{ fontSize: "0.78rem", color: "var(--obsidian)" }}>
+                              {prod.name}
+                            </div>
+                            <div style={{ fontSize: "0.72rem", color: "var(--crimson-dark)" }}>
+                              <strong>₹{effective}</strong>/{prod.unit || "kg"}
+                              {onOffer && (
+                                <span className="ms-1 badge bg-danger-subtle text-danger" style={{ fontSize: "0.6rem" }}>
+                                  {prod.offerPercent}% OFF
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </Link>
+                        {prod.available !== false && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger rounded-pill px-2 py-0 flex-shrink-0"
+                            style={{ fontSize: "0.7rem", background: "var(--crimson)", borderColor: "var(--crimson)" }}
+                            onClick={(e) => addToCart(prod.id, e.currentTarget, 1)}
+                          >
+                            + Add
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {m.sender === "bot" &&
+                i === messages.length - 1 &&
+                Array.isArray(m.followUps) &&
+                m.followUps.length > 0 &&
+                !sending && (
+                  <div className="d-flex flex-wrap gap-1" style={{ maxWidth: "94%" }}>
+                    {m.followUps.map((fq, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        className="quick-chip chat-followup-chip"
+                        onClick={() => sendUserMessage(fq)}
+                      >
+                        {fq}
+                      </button>
+                    ))}
+                  </div>
+                )}
+            </React.Fragment>
           ))}
+
+          {sending && (
+            <div className="chat-msg bot chat-typing-dots" aria-live="polite">
+              <span>Finley is thinking</span>
+              <span className="dot" />
+              <span className="dot" />
+              <span className="dot" />
+            </div>
+          )}
         </div>
 
         <div className="p-2 bg-white border-top d-flex flex-wrap gap-1">
           <button
             type="button"
             className="quick-chip"
+            disabled={sending}
             onClick={() => sendUserMessage("What are your best sellers today?")}
           >
             Best Sellers
@@ -275,6 +381,15 @@ export default function FishChatbot() {
           <button
             type="button"
             className="quick-chip"
+            disabled={sending}
+            onClick={() => sendUserMessage("Are there any product offers right now?")}
+          >
+            Today&apos;s Offers
+          </button>
+          <button
+            type="button"
+            className="quick-chip"
+            disabled={sending}
             onClick={() => sendUserMessage(`Tell me about free delivery above ₹${freeMin}`)}
           >
             Free Delivery
@@ -282,16 +397,10 @@ export default function FishChatbot() {
           <button
             type="button"
             className="quick-chip"
-            onClick={() => sendUserMessage("How do you clean and pack the fish?")}
+            disabled={sending}
+            onClick={() => sendUserMessage("Which fish is best for curry and tawa fry?")}
           >
-            Hygiene &amp; Cuts
-          </button>
-          <button
-            type="button"
-            className="quick-chip"
-            onClick={() => sendUserMessage("What is your contact number and address?")}
-          >
-            Contact Info
+            Cooking Tips
           </button>
         </div>
 
@@ -301,13 +410,15 @@ export default function FishChatbot() {
             type="text"
             id="fishChatInput"
             className="form-control form-control-sm rounded-pill"
-            placeholder="Ask about King Fish, Prawns, delivery..."
+            placeholder={sending ? "Waiting for reply..." : "Ask anything about fresh seafood..."}
             autoComplete="off"
             value={inputVal}
+            disabled={sending}
             onChange={(e) => setInputVal(e.target.value)}
           />
           <button
             type="submit"
+            disabled={sending || !inputVal.trim()}
             className="btn btn-sm rounded-circle text-white d-inline-flex align-items-center justify-content-center flex-shrink-0"
             style={{ width: "34px", height: "34px", background: "var(--crimson)" }}
             aria-label="Send message"

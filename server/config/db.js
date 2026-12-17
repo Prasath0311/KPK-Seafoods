@@ -8,9 +8,16 @@ function getPool() {
     if (!connectionString) {
       throw new Error("DATABASE_URL is not configured in .env");
     }
+    let host = "";
+    try {
+      host = new URL(connectionString).hostname;
+    } catch (_) { }
+    const isLocal = host === "localhost" || host === "127.0.0.1" || host === "";
+    const sslDisabled =
+      process.env.DATABASE_SSL === "disable" || (isLocal && process.env.DATABASE_SSL !== "require");
     pool = new Pool({
       connectionString,
-      ssl: { rejectUnauthorized: false },
+      ssl: sslDisabled ? false : { rejectUnauthorized: false },
       max: process.env.VERCEL ? 4 : 10,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 15000
@@ -34,7 +41,7 @@ async function initSchema() {
       phone TEXT NOT NULL DEFAULT '+91 86086 08292',
       email TEXT NOT NULL DEFAULT 'support@MarinaMarket.in',
       address TEXT NOT NULL DEFAULT '89/20, Arunachallam St, Chintadripet, Chennai, Greater Chennai, Tamil Nadu 600002',
-      whatsapp_number TEXT NOT NULL DEFAULT '918608608292',
+      whatsapp_number TEXT NOT NULL DEFAULT '918925189720',
       free_delivery_min INTEGER NOT NULL DEFAULT 499,
       ticker_slides JSONB NOT NULL DEFAULT '[]'::jsonb,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -170,17 +177,104 @@ async function initSchema() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
+    CREATE TABLE IF NOT EXISTS user_carts (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      items JSONB NOT NULL DEFAULT '[]'::jsonb,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS user_wishlists (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      items JSONB NOT NULL DEFAULT '[]'::jsonb,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS email_otps (
+      id SERIAL PRIMARY KEY,
+      email TEXT NOT NULL,
+      purpose TEXT NOT NULL,
+      otp_hash TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      used_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
     ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT NOT NULL DEFAULT '';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions JSONB NOT NULL DEFAULT '{}'::jsonb;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS is_super_admin BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ;
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(email)) WHERE email IS NOT NULL AND email <> '';
+    CREATE INDEX IF NOT EXISTS idx_email_otps_lookup ON email_otps (LOWER(email), purpose, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_products_sort ON products (sort_order ASC, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_products_category ON products (category);
+    CREATE INDEX IF NOT EXISTS idx_categories_sort ON categories (sort_order ASC, created_at ASC);
+    CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders (created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_orders_user_id ON orders (user_id);
+    CREATE INDEX IF NOT EXISTS idx_orders_user_email ON orders (LOWER(user_email));
+    CREATE INDEX IF NOT EXISTS idx_reviews_sort ON reviews (is_default ASC, created_at DESC, id DESC);
   `);
+}
+
+async function withTransaction(fn) {
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => { });
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+async function runMigrations() {
+  await query(
+    "CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"
+  );
+  const migrations = require("../migrations");
+  for (const m of migrations) {
+    await withTransaction(async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(727001)");
+      const done = await client.query("SELECT 1 FROM schema_migrations WHERE id = $1", [m.id]);
+      if (done.rows.length) return;
+      await client.query(m.sql);
+      await client.query("INSERT INTO schema_migrations (id) VALUES ($1)", [m.id]);
+      console.log(`[DB] Applied migration ${m.id}`);
+    });
+  }
 }
 
 async function connectDB() {
   const p = getPool();
-  await p.query("SELECT 1");
-  await initSchema();
+  const check = await p.query(
+    `SELECT
+       to_regclass('public.user_wishlists') AS base_ready,
+       (
+         EXISTS (
+           SELECT 1
+           FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'videos'
+         )
+         AND EXISTS (
+           SELECT 1
+           FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'promo_offers' AND column_name = 'valid_until'
+         )
+       ) AS mig_ready`
+  );
+  const row = check.rows[0] || {};
+  if (!row.base_ready) {
+    await initSchema();
+  }
+  if (!row.mig_ready) {
+    await runMigrations();
+  }
   console.log("[Supabase PostgreSQL] Connected and schema verified.");
   return { mode: "supabase-postgres" };
 }
@@ -192,4 +286,4 @@ async function disconnectDB() {
   }
 }
 
-module.exports = { getPool, query, initSchema, connectDB, disconnectDB };
+module.exports = { getPool, query, withTransaction, initSchema, runMigrations, connectDB, disconnectDB };

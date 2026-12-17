@@ -167,6 +167,17 @@ function requirePermission(moduleKey, action = "read") {
   return requireAnyPermission([[moduleKey, action]]);
 }
 
+async function hasAdminRead(req, moduleKey) {
+  const token = extractBearerToken(req);
+  if (!token) return false;
+  try {
+    const ctx = await resolvePortalAdminContext(jwt.verify(token, getJwtSecret()));
+    return Boolean(ctx && hasModulePermission(ctx, moduleKey, "read"));
+  } catch (_) {
+    return false;
+  }
+}
+
 const requireCustomer = requireRole("customer");
 
 module.exports = {
@@ -178,5 +189,6 @@ module.exports = {
   requireCustomer,
   requirePermission,
   requireAnyPermission,
-  resolvePortalAdminContext
+  resolvePortalAdminContext,
+  hasAdminRead
 };

@@ -1,8 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { api } from "../api/client";
+import { Link, useNavigate, useNavigationType, useParams } from "react-router-dom";
+import { api, getAdminToken } from "../api/client";
+import AnalyticsPanel from "../components/AnalyticsPanel";
+import AutomationPanel from "../components/AutomationPanel";
+import DeliveryAreasPanel from "../components/DeliveryAreasPanel";
+import ImageStudio from "../components/ImageStudio";
+import IntelPanel from "../components/IntelPanel";
+import PromoOffersPanel from "../components/PromoOffersPanel";
+import {
+  AiContentPanel,
+  ProductSeoFields,
+  EMPTY_SEO,
+  seoFromProduct,
+  seoToPayload
+} from "../components/ProductAiTools";
+import SecretInput from "../components/SecretInput";
 import { useStore } from "../context/StoreContext";
 import { isUploadedMediaUrl, resolveAssetUrl } from "../utils/assetUrl";
+import { formatOrderDate, formatShortDate } from "../utils/dateFormat";
+import { getEffectivePrice, hasProductOffer } from "../utils/pricing";
 
 const PLACEHOLDER_IMG = "/assets/images/fish-king.webp";
 
@@ -21,6 +37,16 @@ const ADMIN_TAB_ALIASES = {
   inquiry: "inquiries",
   customers: "customers",
   customer: "customers",
+  intelligence: "intelligence",
+  insights: "intelligence",
+  automation: "automation",
+  campaigns: "automation",
+  analytics: "analytics",
+  kpi: "analytics",
+  kpis: "analytics",
+  studio: "studio",
+  "image-studio": "studio",
+  images: "studio",
   reviews: "reviews",
   review: "reviews",
   blog: "blog",
@@ -102,6 +128,7 @@ function countGrantedModules(perms) {
 }
 
 function saasStatusClass(st) {
+  if (st === "Cancelled") return "saas-status-cancelled";
   if (st === "Delivered") return "saas-status-delivered";
   if (st === "Out for Delivery") return "saas-status-delivery";
   if (st === "Packed on Ice") return "saas-status-packed";
@@ -137,9 +164,25 @@ export default function AdminPage() {
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPass, setLoginPass] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
+  const [adminLoginMode, setAdminLoginMode] = useState("password"); // password | otp | forgot
+  const [adminOtp, setAdminOtp] = useState("");
+  const [adminResetPass, setAdminResetPass] = useState("");
+  const [adminResetConfirm, setAdminResetConfirm] = useState("");
+  const [adminOtpSending, setAdminOtpSending] = useState(false);
+  const [adminAuthMsg, setAdminAuthMsg] = useState("");
+  const [adminAuthErr, setAdminAuthErr] = useState("");
+
+  // Signed-in Admin / Staff Change Password modal state
+  const [pwdModalOpen, setPwdModalOpen] = useState(false);
+  const [curAdminPass, setCurAdminPass] = useState("");
+  const [newAdminPass, setNewAdminPass] = useState("");
+  const [confirmAdminPass, setConfirmAdminPass] = useState("");
+  const [pwdBusy, setPwdBusy] = useState(false);
+  const [pwdError, setPwdError] = useState("");
 
   const { tab } = useParams();
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
   const rawTab = String(tab || "").toLowerCase();
   const activeTab = ADMIN_TAB_ALIASES[rawTab] || "dashboard";
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -166,7 +209,11 @@ export default function AdminPage() {
     (moduleKey, action = "read") => {
       if (!adminSession) return false;
       if (isSuperAdmin) return true;
-      return Boolean(effectivePermissions[moduleKey]?.[action]);
+      let resolvedKey = moduleKey;
+      if (resolvedKey === "intelligence" || resolvedKey === "automation") resolvedKey = "customers";
+      if (resolvedKey === "analytics") resolvedKey = "dashboard";
+      if (resolvedKey === "studio") resolvedKey = "products";
+      return Boolean(effectivePermissions[resolvedKey]?.[action]);
     },
     [adminSession, isSuperAdmin, effectivePermissions]
   );
@@ -260,7 +307,8 @@ export default function AdminPage() {
     open: false,
     loading: false,
     customer: null,
-    orders: []
+    orders: [],
+    offers: []
   });
 
   // Reviews admin create form
@@ -315,7 +363,10 @@ export default function AdminPage() {
   const [pmCategory, setPmCategory] = useState("");
   const [pmVariety, setPmVariety] = useState("");
   const [pmPrice, setPmPrice] = useState("349");
+  const [pmOfferPercent, setPmOfferPercent] = useState("0");
   const [pmUnit, setPmUnit] = useState("kg");
+  const [offerPresetCustomer, setOfferPresetCustomer] = useState(null);
+  const [offersRefreshTick, setOffersRefreshTick] = useState(0);
   const [pmRating, setPmRating] = useState("4.8");
   const [pmReviews, setPmReviews] = useState("New");
   const [pmCutDefault, setPmCutDefault] = useState("cleaned");
@@ -324,9 +375,14 @@ export default function AdminPage() {
   const [pmNetWeight, setPmNetWeight] = useState("Gross 1000g • Net ~700g cleaned");
   const [pmDesc, setPmDesc] = useState("");
   const [pmMostSold, setPmMostSold] = useState(false);
+  const [pmSeo, setPmSeo] = useState(EMPTY_SEO);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [aiStatus, setAiStatus] = useState(null);
+  const [pmStatus, setPmStatus] = useState("active");
+  const [pmStock, setPmStock] = useState("");
   const [pmImages, setPmImages] = useState([]);
-  const [pmVideoUrl, setPmVideoUrl] = useState("");
-  const [pmVideoStatus, setPmVideoStatus] = useState("No video uploaded yet");
+  const [pmVideos, setPmVideos] = useState([]);
+  const [pmVideoUploading, setPmVideoUploading] = useState(false);
   const [prodFormError, setProdFormError] = useState("");
   const [prodSaving, setProdSaving] = useState(false);
 
@@ -386,17 +442,32 @@ export default function AdminPage() {
   }, [cleanupSessionUploads]);
 
   const closeProductModal = useCallback(async () => {
+    setStudioOpen(false);
     setProdModalOpen(false);
     await cleanupSessionUploads();
   }, [cleanupSessionUploads]);
 
   const closeCustomerDetailModal = useCallback(() => {
-    setCustDetailModal({ open: false, loading: false, customer: null, orders: [] });
+    setCustDetailModal({ open: false, loading: false, customer: null, orders: [], offers: [] });
   }, []);
 
   const closeUserModal = useCallback(() => {
     setUserModalOpen(false);
     setUserModalError("");
+  }, []);
+
+  const openPwdModal = useCallback(() => {
+    setCurAdminPass("");
+    setNewAdminPass("");
+    setConfirmAdminPass("");
+    setPwdError("");
+    setMobileSidebarOpen(false);
+    setPwdModalOpen(true);
+  }, []);
+
+  const closePwdModal = useCallback(() => {
+    setPwdModalOpen(false);
+    setPwdError("");
   }, []);
 
   useEffect(() => {
@@ -405,6 +476,7 @@ export default function AdminPage() {
       prodModalOpen ||
       custDetailModal.open ||
       userModalOpen ||
+      pwdModalOpen ||
       confirmDialog.open ||
       errorPopover.open;
     if (anyModal) {
@@ -416,6 +488,7 @@ export default function AdminPage() {
       if (e.key !== "Escape") return;
       if (errorPopover.open) closeErrorPopover();
       else if (confirmDialog.open) closeConfirm();
+      else if (pwdModalOpen) closePwdModal();
       else if (userModalOpen) closeUserModal();
       else if (custDetailModal.open) closeCustomerDetailModal();
       else if (prodModalOpen) closeProductModal();
@@ -431,10 +504,12 @@ export default function AdminPage() {
     prodModalOpen,
     custDetailModal.open,
     userModalOpen,
+    pwdModalOpen,
     confirmDialog.open,
     errorPopover.open,
     closeConfirm,
     closeErrorPopover,
+    closePwdModal,
     closeUserModal,
     closeCategoryModal,
     closeProductModal,
@@ -504,34 +579,140 @@ export default function AdminPage() {
     fetchAdminData();
   }, [fetchAdminData]);
 
-  const signInAdmin = async (email, passcode) => {
+  const completeAdminAuthSuccess = (res, toastText) => {
+    setAdminAuth(res.token, res.admin);
+    setAdminAuthErr("");
+    setAdminAuthMsg("");
+    const adm = res.admin || {};
+    const isSuper = Boolean(adm.isSuperAdmin || adm.role === "admin");
+    const perms = adm.permissions || {};
+    const landing = isSuper
+      ? "dashboard"
+      : ADMIN_PERMISSION_MODULES.find((m) => perms[m.key]?.read)?.key || "dashboard";
+    navigate(`/admin/${landing}`, { replace: true });
+    showToast(toastText || `Welcome back, ${adm.name || "Admin"}!`);
+  };
+
+  const handleSendAdminOtp = async (purpose) => {
+    const email = loginEmail.trim().toLowerCase();
+    if (!email) {
+      setAdminAuthErr("Please enter your portal or admin email address first.");
+      showToast("Enter your email address first");
+      return;
+    }
+    if (adminOtpSending) return;
+    setAdminOtpSending(true);
+    setAdminAuthErr("");
+    setAdminAuthMsg("");
+    try {
+      const res = await api.sendEmailOtp(email, purpose);
+      const msg = (res && res.message) || "6-digit OTP sent to your email!";
+      setAdminAuthMsg(msg);
+      showToast(msg);
+    } catch (err) {
+      const msg = (err && err.message) || "Could not send verification email";
+      setAdminAuthErr(msg);
+      showToast(msg);
+    } finally {
+      setAdminOtpSending(false);
+    }
+  };
+
+  const handleLoginSubmit = async (e) => {
+    e.preventDefault();
     if (loginBusy) return;
+    setAdminAuthErr("");
+
+    if (adminLoginMode === "forgot") {
+      if (adminResetPass.length < 6) {
+        setAdminAuthErr("New passcode must be at least 6 characters.");
+        return;
+      }
+      if (adminResetPass !== adminResetConfirm) {
+        setAdminAuthErr("New password and confirm password do not match.");
+        return;
+      }
+    }
+
     setLoginBusy(true);
     try {
-      const res = await api.adminLogin(email, passcode);
-      setAdminAuth(res.token, res.admin);
-      const adm = res.admin || {};
-      const isSuper = Boolean(adm.isSuperAdmin || adm.role === "admin");
-      const perms = adm.permissions || {};
-      const landing = isSuper
-        ? "dashboard"
-        : ADMIN_PERMISSION_MODULES.find((m) => perms[m.key]?.read)?.key || "dashboard";
-      navigate(`/admin/${landing}`, { replace: true });
-      showToast(`Welcome back, ${adm.name || "Admin"}!`);
+      if (adminLoginMode === "otp") {
+        const res = await api.adminEmailOtpLogin(loginEmail.trim(), adminOtp.trim());
+        completeAdminAuthSuccess(res, `Welcome back, ${(res.admin && res.admin.name) || "Admin"}!`);
+      } else if (adminLoginMode === "forgot") {
+        const res = await api.adminResetPassword({
+          email: loginEmail.trim(),
+          otp: adminOtp.trim(),
+          newPassword: adminResetPass,
+          confirmPassword: adminResetConfirm
+        });
+        completeAdminAuthSuccess(res, res.message || "Passcode reset! Signed in to Admin Panel.");
+      } else {
+        const res = await api.adminLogin(loginEmail.trim(), loginPass.trim());
+        completeAdminAuthSuccess(res, `Welcome back, ${(res.admin && res.admin.name) || "Admin"}!`);
+      }
     } catch (err) {
-      showToast(err.message || "Invalid admin email or passcode");
+      const msg = (err && err.message) || "Invalid admin email or credentials";
+      setAdminAuthErr(msg);
+      showToast(msg);
     } finally {
       setLoginBusy(false);
     }
   };
 
-  const handleLoginSubmit = (e) => {
+  const adminResetMismatch =
+    adminResetConfirm.length > 0 && adminResetPass !== adminResetConfirm;
+  const adminChangeMismatch =
+    confirmAdminPass.length > 0 && newAdminPass !== confirmAdminPass;
+
+  const handleAdminChangePasswordSubmit = async (e) => {
     e.preventDefault();
-    signInAdmin(loginEmail.trim(), loginPass.trim());
+    setPwdError("");
+    if (!curAdminPass) {
+      setPwdError("Current password / passcode is required.");
+      return;
+    }
+    if (newAdminPass.length < 6) {
+      setPwdError("New password must be at least 6 characters.");
+      return;
+    }
+    if (newAdminPass !== confirmAdminPass) {
+      setPwdError("New password and confirm password do not match.");
+      return;
+    }
+    if (pwdBusy) return;
+    setPwdBusy(true);
+    try {
+      const res = await api.changeAdminPassword({
+        currentPassword: curAdminPass,
+        newPassword: newAdminPass,
+        confirmPassword: confirmAdminPass
+      });
+      closePwdModal();
+      showToast((res && res.message) || "Password changed successfully!");
+    } catch (err) {
+      setPwdError((err && err.message) || "Failed to update password");
+    } finally {
+      setPwdBusy(false);
+    }
   };
 
   useEffect(() => {
-    if (!adminSession) return;
+    if (!adminSession) {
+      if (!rawTab) return;
+      let isSignedOutPop = false;
+      let fallbackDest = "/home";
+      try {
+        isSignedOutPop =
+          navigationType === "POP" && sessionStorage.getItem("kpk_admin_signed_out") === "1";
+        if (isSignedOutPop) {
+          sessionStorage.removeItem("kpk_admin_signed_out");
+          fallbackDest = sessionStorage.getItem("kpk_last_public_route") || "/home";
+        }
+      } catch (_) {}
+      navigate(isSignedOutPop ? fallbackDest : "/admin", { replace: true });
+      return;
+    }
     const allowedFirst = ADMIN_PERMISSION_MODULES.find((m) => canAccess(m.key, "read"))?.key;
     if (!allowedFirst) return;
     if (
@@ -542,7 +723,7 @@ export default function AdminPage() {
     ) {
       navigate(`/admin/${allowedFirst}`, { replace: true });
     }
-  }, [adminSession, rawTab, activeTab, canAccess, navigate]);
+  }, [adminSession, rawTab, activeTab, canAccess, navigationType, navigate]);
 
   const openCategoryModal = (cat) => {
     sessionUploadsRef.current.clear();
@@ -696,6 +877,7 @@ export default function AdminPage() {
     setPmCategory(prod ? prod.category || "" : "");
     setPmVariety(prod ? prod.variety || "" : "");
     setPmPrice(prod ? String(prod.price) : "349");
+    setPmOfferPercent(prod ? String(prod.offerPercent || 0) : "0");
     setPmUnit(prod ? prod.unit : "kg");
     setPmRating(prod && prod.rating ? Number(prod.rating).toFixed(1) : "4.8");
     setPmReviews(prod ? prod.reviews || "New" : "New");
@@ -711,21 +893,27 @@ export default function AdminPage() {
     );
     setPmDesc(prod ? prod.description || "" : "");
     setPmMostSold(prod ? Boolean(prod.mostSold) : false);
+    setPmSeo(seoFromProduct(prod));
+    setPmStatus(prod ? prod.status || "active" : "active");
+    setPmStock(prod && prod.stockQty !== null && prod.stockQty !== undefined ? String(prod.stockQty) : "");
 
     const imgs = prod
       ? Array.isArray(prod.images) && prod.images.length
-        ? prod.images.slice(0, 3)
+        ? prod.images.slice(0, 4)
         : prod.image
         ? [prod.image]
         : []
       : [];
     setPmImages(imgs);
-    setPmVideoUrl(prod && prod.video ? prod.video : "");
-    setPmVideoStatus(
-      prod && prod.video
-        ? "Video uploaded & ready (upload new to replace)"
-        : "No video uploaded yet"
-    );
+    const vids = prod
+      ? Array.isArray(prod.videos) && prod.videos.length
+        ? prod.videos.filter(Boolean).slice(0, 2)
+        : prod.video
+        ? [prod.video]
+        : []
+      : [];
+    setPmVideos(vids);
+    setPmVideoUploading(false);
     setProdFormError("");
     setProdModalOpen(true);
   };
@@ -734,14 +922,14 @@ export default function AdminPage() {
     const files = Array.from(e.target.files || []);
     e.target.value = "";
     if (!files.length) return;
-    const slotsLeft = 3 - pmImages.length;
+    const slotsLeft = 4 - pmImages.length;
     if (slotsLeft <= 0) {
-      showToast("Max 3 images allowed per item. Delete one first.");
+      showToast("Max 4 images allowed per item. Delete one first.");
       return;
     }
     const toProcess = files.slice(0, slotsLeft);
     if (files.length > slotsLeft) {
-      showToast(`Added first ${slotsLeft} image(s) — max 3 images allowed.`);
+      showToast(`Added first ${slotsLeft} image(s) — max 4 images allowed.`);
     }
     try {
       const res = await api.uploadImages(toProcess);
@@ -749,7 +937,7 @@ export default function AdminPage() {
         res.urls.forEach((u) => {
           if (u && isUploadedMediaUrl(u)) sessionUploadsRef.current.add(u);
         });
-        setPmImages((prev) => [...prev, ...res.urls].slice(0, 3));
+        setPmImages((prev) => [...prev, ...res.urls].slice(0, 4));
         setProdFormError("");
       }
     } catch (err) {
@@ -758,23 +946,32 @@ export default function AdminPage() {
   };
 
   const handleProductVideoUpload = async (e) => {
-    const file = e.target.files && e.target.files[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = "";
-    if (!file) return;
-    setPmVideoStatus(`Uploading ${file.name}...`);
+    if (!files.length) return;
+    const slotsLeft = 2 - pmVideos.length;
+    if (slotsLeft <= 0) {
+      showToast("Maximum 2 videos allowed per product. Delete one first.");
+      return;
+    }
+    const toUpload = files.slice(0, slotsLeft);
+    if (files.length > slotsLeft) {
+      showToast(`Adding first ${slotsLeft} video(s) — max 2 videos allowed.`);
+    }
+    setPmVideoUploading(true);
     try {
-      const res = await api.uploadVideo(file);
-      if (pmVideoUrl && sessionUploadsRef.current.has(pmVideoUrl)) {
-        sessionUploadsRef.current.delete(pmVideoUrl);
-        api.deleteUploadedMedia(pmVideoUrl).catch(() => {});
-      }
-      if (res.url && isUploadedMediaUrl(res.url)) {
-        sessionUploadsRef.current.add(res.url);
-      }
-      setPmVideoUrl(res.url);
-      setPmVideoStatus(`Uploaded video: ${file.name}`);
+      const res = await api.uploadVideos(toUpload);
+      const urls = Array.isArray(res && res.urls) ? res.urls : res && res.url ? [res.url] : [];
+      urls.forEach((u) => {
+        if (u && isUploadedMediaUrl(u)) sessionUploadsRef.current.add(u);
+      });
+      setPmVideos((prev) => [...prev, ...urls].slice(0, 2));
+      setProdFormError("");
+      if (urls.length) showToast(`Uploaded ${urls.length} product video${urls.length > 1 ? "s" : ""}`);
     } catch (err) {
-      setPmVideoStatus(err.message || "Failed to upload video");
+      showToast(err.message || "Failed to upload videos");
+    } finally {
+      setPmVideoUploading(false);
     }
   };
 
@@ -809,6 +1006,10 @@ export default function AdminPage() {
       showProductError("Please upload at least 1 product image.");
       return;
     }
+    if (pmVideos.length > 2) {
+      showProductError("Maximum 2 product videos allowed.");
+      return;
+    }
     if (!pmDesc.trim()) {
       showProductError("Please enter a short description.");
       return;
@@ -816,11 +1017,17 @@ export default function AdminPage() {
 
     setProdFormError("");
     setProdSaving(true);
+    const stockRaw = String(pmStock).trim();
+    if (stockRaw !== "" && !/^\d+$/.test(stockRaw)) {
+      setProdSaving(false);
+      showProductError("Stock must be a whole number (leave blank if you do not track stock).");
+      return;
+    }
     const priceNum = Math.max(
       1,
       Math.floor(Number(String(pmPrice).replace(/\D+/g, "")) || 199)
     );
-    const cleanImages = pmImages.slice(0, 3);
+    const cleanImages = pmImages.slice(0, 4);
     const orderedCuts =
       pmCutDefault === "raw"
         ? ["Raw / Semi-Cleaned", "Cleaned & Ready"]
@@ -832,14 +1039,19 @@ export default function AdminPage() {
       category: pmCategory,
       variety: pmVariety,
       price: priceNum,
+      offerPercent: Math.min(90, Math.max(0, Math.floor(Number(String(pmOfferPercent).replace(/\D+/g, "")) || 0))),
       unit: pmUnit.trim() || "kg",
       rating: Number(pmRating) || 4.8,
       reviews: pmReviews.trim() || "New",
       image: cleanImages[0],
       images: cleanImages,
-      video: pmVideoUrl || "",
+      video: pmVideos[0] || "",
+      videos: pmVideos.slice(0, 2),
       badge: pmBadge.trim() || "Fresh Catch",
       mostSold: pmMostSold,
+      ...seoToPayload(pmSeo),
+      status: pmStatus,
+      stockQty: stockRaw === "" ? null : Number(stockRaw),
       origin: pmOrigin.trim() || "Chennai Coast Morning Catch",
       netWeight: pmNetWeight.trim() || "Gross 1000g • Cleaned on Ice",
       cuts: orderedCuts,
@@ -895,7 +1107,7 @@ export default function AdminPage() {
     });
   };
 
-  const handleOrderStatusChange = async (orderId, newStatus) => {
+  const performOrderStatusUpdate = async (orderId, newStatus) => {
     try {
       await api.updateOrderStatus(orderId, newStatus);
       setOrders((prev) =>
@@ -913,6 +1125,19 @@ export default function AdminPage() {
     } catch (err) {
       showToast(err.message || "Failed to update order status");
     }
+  };
+
+  const handleOrderStatusChange = (orderId, newStatus) => {
+    if (newStatus === "Cancelled") {
+      askConfirm({
+        title: "Cancel Order?",
+        message: `Cancel order ${orderId}? Reserved stock will be returned and this cannot be undone.`,
+        confirmLabel: "OK, Cancel Order",
+        onConfirm: () => performOrderStatusUpdate(orderId, newStatus)
+      });
+      return;
+    }
+    performOrderStatusUpdate(orderId, newStatus);
   };
 
   const handleDeleteOrder = (order) => {
@@ -1010,14 +1235,15 @@ export default function AdminPage() {
   };
 
   const handleViewCustomer = async (cust) => {
-    setCustDetailModal({ open: true, loading: true, customer: cust, orders: [] });
+    setCustDetailModal({ open: true, loading: true, customer: cust, orders: [], offers: [] });
     try {
       const res = await api.getCustomerDetails(cust.id);
       setCustDetailModal({
         open: true,
         loading: false,
         customer: res.customer || cust,
-        orders: Array.isArray(res.orders) ? res.orders : []
+        orders: Array.isArray(res.orders) ? res.orders : [],
+        offers: Array.isArray(res.offers) ? res.offers : []
       });
     } catch (err) {
       setCustDetailModal((prev) => ({ ...prev, loading: false }));
@@ -1193,7 +1419,7 @@ export default function AdminPage() {
         await api.updateAdminUser(umId, payload);
         if (umId === adminSession?.id) {
           const meRes = await api.getAdminMe().catch(() => null);
-          const tok = localStorage.getItem("kpk_admin_token");
+          const tok = getAdminToken();
           if (meRes?.admin && tok) setAdminAuth(tok, meRes.admin);
         }
         showToast(`Portal user "${cleanName}" updated`);
@@ -1333,8 +1559,8 @@ export default function AdminPage() {
     });
   };
 
-  const totalRev = orders.reduce((s, o) => s + (Number(o.total) || 0), 0);
-  const activeOrdersCount = orders.filter((o) => o.status !== "Delivered").length;
+  const totalRev = orders.filter((o) => o.status !== "Cancelled").reduce((s, o) => s + (Number(o.total) || 0), 0);
+  const activeOrdersCount = orders.filter((o) => o.status !== "Delivered" && o.status !== "Cancelled").length;
 
   const counts = { Pending: 0, "Packed on Ice": 0, "Out for Delivery": 0, Delivered: 0 };
   orders.forEach((o) => {
@@ -1395,7 +1621,7 @@ export default function AdminPage() {
   }, [orders]);
 
   const switchTab = (tabKey) => {
-    navigate(`/admin/${tabKey}`);
+    navigate(`/admin/${tabKey}`, { replace: true });
     setMobileSidebarOpen(false);
   };
 
@@ -1403,12 +1629,16 @@ export default function AdminPage() {
     () =>
       [
         { key: "dashboard", label: "Dashboard", icon: GridIcon },
+        { key: "analytics", label: "Analytics", icon: ChartIcon },
         { key: "products", label: "Products", icon: CubeIcon, badge: products.length },
+        { key: "studio", label: "Image Studio", icon: SparklesIcon },
         { key: "categories", label: "Categories", icon: TagIcon, badge: categories.length },
         { key: "bestsellers", label: "Most Sold Fish", icon: SparklesIcon },
         { key: "orders", label: "Orders", icon: CartIcon, badge: activeOrdersCount || undefined },
         { key: "inquiries", label: "Customer Inquiries", icon: ChatIcon, badge: inquiries.length || undefined },
         { key: "customers", label: "Customers", icon: UsersIcon, badge: customers.length || undefined },
+        { key: "intelligence", label: "Customer Insights", icon: SparklesIcon },
+        { key: "automation", label: "Automation", icon: MegaphoneIcon },
         { key: "reviews", label: "Reviews", icon: StarIcon },
         { key: "blog", label: "Blog & Recipes", icon: PenIcon },
         { key: "ticker", label: "Popups & Ticker", icon: MegaphoneIcon },
@@ -1619,7 +1849,9 @@ export default function AdminPage() {
     .map((u) => u.id);
   const usersSel = computeSelection("users", userDeletablePageIds, userDeletableAllIds);
 
-  // Signed-out Admin Sign-In Gate
+  // Signed-out Admin Sign-In Gate (never stay on an /admin/:tab sub-route while signed out)
+  if (!adminSession && rawTab) return null;
+
   if (!adminSession) {
     return (
       <main className="admin-shell">
@@ -1664,47 +1896,214 @@ export default function AdminPage() {
                 </div>
 
                 <div className="col-lg-7 p-4 p-lg-5 bg-white d-flex flex-column justify-content-center">
-                  <h2 className="h4 fw-bold mb-1" style={{ color: "var(--obsidian)" }}>
-                    Admin Sign In
-                  </h2>
-                  <p className="small mb-4" style={{ color: "var(--text-muted)" }}>
-                    Verify administrator access to manage MarinaMarket operations.
+                  <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                    <h2 className="h4 fw-bold mb-0" style={{ color: "var(--obsidian)" }}>
+                      {adminLoginMode === "forgot"
+                        ? "Reset Portal Passcode"
+                        : adminLoginMode === "otp"
+                        ? "Email OTP Sign In"
+                        : "Admin & Staff Sign In"}
+                    </h2>
+                    <button
+                      type="button"
+                      className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
+                      style={{ color: "var(--crimson)", fontSize: "0.8rem" }}
+                      onClick={() => {
+                        setAdminAuthErr("");
+                        setAdminAuthMsg("");
+                        setAdminLoginMode((prev) => (prev === "otp" ? "password" : "otp"));
+                      }}
+                    >
+                      {adminLoginMode === "otp" ? "Use Passcode" : "Login via Email OTP"}
+                    </button>
+                  </div>
+                  <p className="small mb-3" style={{ color: "var(--text-muted)" }}>
+                    Verify administrator or staff portal access to manage MarinaMarket operations.
                   </p>
+
+                  {adminAuthErr && (
+                    <div className="alert alert-danger py-2 px-3 rounded-3 small mb-3" role="alert">
+                      {adminAuthErr}
+                    </div>
+                  )}
+                  {adminAuthMsg && (
+                    <div className="alert alert-success py-2 px-3 rounded-3 small mb-3" role="status">
+                      {adminAuthMsg}
+                    </div>
+                  )}
 
                   <form id="adminLoginForm" autoComplete="off" onSubmit={handleLoginSubmit}>
                     <div className="mb-3">
                       <label htmlFor="adminEmailInput" className="form-label small fw-semibold">
-                        Admin Email
+                        Admin or Staff Email
                       </label>
-                      <input
-                        id="adminEmailInput"
-                        type="email"
-                        className="form-control rounded-3"
-                        placeholder="Enter administrator email"
-                        autoComplete="off"
-                        required
-                        value={loginEmail}
-                        onChange={(e) => setLoginEmail(e.target.value)}
-                      />
+                      {adminLoginMode === "password" ? (
+                        <input
+                          id="adminEmailInput"
+                          name="kpk_portal_login_field"
+                          type="email"
+                          className="form-control rounded-3"
+                          placeholder="Enter administrator or staff email"
+                          autoComplete="new-password"
+                          data-lpignore="true"
+                          data-1p-ignore="true"
+                          data-bwignore="true"
+                          data-form-type="other"
+                          required
+                          value={loginEmail}
+                          onChange={(e) => setLoginEmail(e.target.value)}
+                        />
+                      ) : (
+                        <div className="input-group">
+                          <input
+                            id="adminEmailInput"
+                            name="kpk_portal_otp_field"
+                            type="email"
+                            className="form-control rounded-start-3"
+                            placeholder="Enter registered email"
+                            autoComplete="new-password"
+                            data-lpignore="true"
+                            data-1p-ignore="true"
+                            data-bwignore="true"
+                            data-form-type="other"
+                            required
+                            value={loginEmail}
+                            onChange={(e) => setLoginEmail(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-dark rounded-end-3 px-3 fw-semibold"
+                            id="sendAdminOtpBtn"
+                            disabled={adminOtpSending}
+                            onClick={() =>
+                              handleSendAdminOtp(adminLoginMode === "forgot" ? "admin-reset" : "admin-login")
+                            }
+                          >
+                            {adminOtpSending ? "Sending..." : "Send 6-Digit OTP"}
+                          </button>
+                        </div>
+                      )}
                     </div>
-                    <div className="mb-3">
-                      <label htmlFor="adminPassInput" className="form-label small fw-semibold">
-                        Admin Passcode
-                      </label>
-                      <input
-                        id="adminPassInput"
-                        type="password"
-                        className="form-control rounded-3"
-                        placeholder="Enter administrator passcode"
-                        autoComplete="new-password"
-                        required
-                        value={loginPass}
-                        onChange={(e) => setLoginPass(e.target.value)}
-                      />
-                    </div>
+
+                    {adminLoginMode === "password" ? (
+                      <div className="mb-3">
+                        <div className="d-flex justify-content-between align-items-center mb-1">
+                          <label htmlFor="adminPassInput" className="form-label small fw-semibold mb-0">
+                            Admin Passcode / Password
+                          </label>
+                          <button
+                            type="button"
+                            className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
+                            style={{ color: "var(--crimson)", fontSize: "0.78rem" }}
+                            id="adminForgotPassBtn"
+                            onClick={() => {
+                              setAdminAuthErr("");
+                              setAdminAuthMsg("");
+                              setAdminLoginMode("forgot");
+                            }}
+                          >
+                            Forgot Passcode?
+                          </button>
+                        </div>
+                        <SecretInput
+                          id="adminPassInput"
+                          className="form-control rounded-3"
+                          placeholder="Enter administrator or staff passcode"
+                          required
+                          value={loginPass}
+                          onChange={(e) => setLoginPass(e.target.value)}
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <div className="mb-3">
+                          <label htmlFor="adminOtpInput" className="form-label small fw-semibold">
+                            6-Digit Email OTP
+                          </label>
+                          <input
+                            id="adminOtpInput"
+                            type="text"
+                            inputMode="numeric"
+                            pattern="\d{6}"
+                            maxLength={6}
+                            className="form-control rounded-3"
+                            placeholder="Enter 6-digit OTP sent to your email"
+                            required
+                            value={adminOtp}
+                            onChange={(e) => setAdminOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                          />
+                        </div>
+
+                        {adminLoginMode === "forgot" && (
+                          <div className="row g-2 mb-3">
+                            <div className="col-12 col-sm-6">
+                              <label htmlFor="adminResetNewPass" className="form-label small fw-semibold">
+                                New Passcode
+                              </label>
+                              <SecretInput
+                                id="adminResetNewPass"
+                                className="form-control rounded-3"
+                                placeholder="Min 6 characters"
+                                minLength={6}
+                                required
+                                value={adminResetPass}
+                                onChange={(e) => setAdminResetPass(e.target.value)}
+                              />
+                            </div>
+                            <div className="col-12 col-sm-6">
+                              <label htmlFor="adminResetConfirmPass" className="form-label small fw-semibold">
+                                Confirm Passcode
+                              </label>
+                              <SecretInput
+                                id="adminResetConfirmPass"
+                                className="form-control rounded-3"
+                                placeholder="Re-enter passcode"
+                                minLength={6}
+                                required
+                                value={adminResetConfirm}
+                                onChange={(e) => setAdminResetConfirm(e.target.value)}
+                              />
+                            </div>
+                            {adminResetMismatch && (
+                              <div className="col-12">
+                                <small className="fw-semibold" style={{ color: "var(--crimson)", fontSize: "0.78rem" }}>
+                                  Passcodes do not match.
+                                </small>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="text-end mb-2">
+                          <button
+                            type="button"
+                            className="btn btn-link btn-sm p-0 text-decoration-none text-muted fw-semibold"
+                            style={{ fontSize: "0.76rem" }}
+                            onClick={() => {
+                              setAdminAuthErr("");
+                              setAdminAuthMsg("");
+                              setAdminLoginMode("password");
+                            }}
+                          >
+                            &larr; Back to Passcode Login
+                          </button>
+                        </div>
+                      </>
+                    )}
+
                     <div className="d-flex flex-wrap gap-2">
-                      <button type="submit" disabled={loginBusy} className="btn-primary-brand w-100 justify-content-center">
-                        {loginBusy ? "Verifying..." : "Access Admin Panel →"}
+                      <button
+                        type="submit"
+                        disabled={loginBusy || (adminLoginMode === "forgot" && adminResetMismatch)}
+                        className="btn-primary-brand w-100 justify-content-center"
+                      >
+                        {loginBusy
+                          ? "Verifying..."
+                          : adminLoginMode === "forgot"
+                          ? "Reset Passcode & Enter Panel →"
+                          : adminLoginMode === "otp"
+                          ? "Verify OTP & Enter Panel →"
+                          : "Access Admin Panel →"}
                       </button>
                     </div>
                   </form>
@@ -1782,6 +2181,21 @@ export default function AdminPage() {
                 {isSuperAdmin ? "Super Admin" : "Portal User"} • {adminSession.email}
               </div>
             </div>
+            <button
+              type="button"
+              id="adminChangePasswordBtn"
+              className="saas-owner-logout"
+              style={{
+                borderColor: "rgba(212, 164, 72, 0.42)",
+                background: "rgba(212, 164, 72, 0.16)",
+                color: "var(--gold-bright)"
+              }}
+              title="Change Password"
+              aria-label="Change Password"
+              onClick={openPwdModal}
+            >
+              <KeyLockIcon />
+            </button>
             <button
               type="button"
               id="adminLogoutBtn"
@@ -2061,7 +2475,7 @@ export default function AdminPage() {
                             <div className="text-muted d-flex align-items-center gap-1" style={{ fontSize: "0.73rem" }}>
                               <ClockIcon />
                               <span>
-                                {o.createdAtLabel || "Recent"} • {o.customer}
+                                {formatOrderDate(o)} • {o.customer}
                               </span>
                             </div>
                           </div>
@@ -2328,7 +2742,15 @@ export default function AdminPage() {
                             </span>
                           </td>
                           <td className="fw-bold">
-                            ₹{Number(p.price)} <small className="text-muted fw-normal">/ {p.unit}</small>
+                            ₹{getEffectivePrice(p)} <small className="text-muted fw-normal">/ {p.unit}</small>
+                            {hasProductOffer(p) && (
+                              <div>
+                                <span className="badge rounded-pill text-bg-danger me-1" style={{ fontSize: "0.65rem" }}>
+                                  {p.offerPercent}% OFF
+                                </span>
+                                <small className="text-muted text-decoration-line-through fw-normal">₹{Number(p.price)}</small>
+                              </div>
+                            )}
                           </td>
                           <td>
                             <span style={{ color: "#f59e0b" }}>&#9733;</span>{" "}
@@ -2408,6 +2830,20 @@ export default function AdminPage() {
                 onSizeChange={(size) => setTableSize(prodPageKey, size)}
               />
             </div>
+          </div>
+        )}
+
+        {/* TAB: EDITORIAL IMAGE STUDIO PAGE */}
+        {activeTab === "studio" && canAccess("products", "read") && (
+          <div id="pane-studio">
+            <ImageStudio
+              mode="page"
+              open
+              max={4}
+              products={products}
+              showToast={showToast}
+              onProductSaved={reloadStorefront}
+            />
           </div>
         )}
 
@@ -2644,7 +3080,7 @@ export default function AdminPage() {
             <div className="saas-card">
               <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
                 <div className="d-flex flex-wrap gap-2" id="orderStatusFilters">
-                  {["all", "Pending", "Packed on Ice", "Out for Delivery", "Delivered"].map((st) => (
+                  {["all", "Pending", "Packed on Ice", "Out for Delivery", "Delivered", "Cancelled"].map((st) => (
                     <button
                       key={st}
                       type="button"
@@ -2753,7 +3189,7 @@ export default function AdminPage() {
                               <div className="fw-bold" style={{ color: "var(--crimson)" }}>
                                 #{o.id}
                               </div>
-                              <small className="text-muted">{o.createdAtLabel || ""}</small>
+                              <small className="text-muted">{formatOrderDate(o)}</small>
                             </td>
                             <td>
                               <div className="fw-semibold text-dark">{o.customer}</div>
@@ -2776,12 +3212,15 @@ export default function AdminPage() {
                                 disabled={!canAccess("orders", "edit")}
                                 onChange={(e) => handleOrderStatusChange(o.id, e.target.value)}
                               >
-                                {["Pending", "Packed on Ice", "Out for Delivery", "Delivered"].map((st) => (
+                                {["Pending", "Packed on Ice", "Out for Delivery", "Delivered", "Cancelled"].map((st) => (
                                   <option key={st} value={st}>
                                     {st}
                                   </option>
                                 ))}
                               </select>
+                              <div className="small mt-1" style={{ color: "var(--text-muted)" }}>
+                                Payment: <strong>{o.paymentStatus || "unpaid"}</strong>
+                              </div>
                             </td>
                             <td className="text-end">
                               <div className="saas-action-group">
@@ -2907,7 +3346,7 @@ export default function AdminPage() {
                           </td>
                           <td>
                             <small className="text-muted">
-                              {inq.createdAt ? new Date(inq.createdAt).toLocaleString() : "Recent"}
+                              {inq.createdAt ? formatOrderDate(inq) : "Recent"}
                             </small>
                           </td>
                           <td className="text-end">
@@ -2941,6 +3380,21 @@ export default function AdminPage() {
               />
             </div>
           </div>
+        )}
+
+        {/* TAB: CUSTOMER INSIGHTS / INTELLIGENCE */}
+        {activeTab === "intelligence" && canAccess("intelligence", "read") && (
+          <IntelPanel showToast={showToast} canEditSettings={canAccess("settings", "edit")} />
+        )}
+
+        {/* TAB: ANALYTICS */}
+        {activeTab === "analytics" && canAccess("analytics", "read") && (
+          <AnalyticsPanel showToast={showToast} canEdit={canAccess("settings", "edit")} />
+        )}
+
+        {/* TAB: AUTOMATION / COMMS */}
+        {activeTab === "automation" && canAccess("automation", "read") && (
+          <AutomationPanel showToast={showToast} canEdit={canAccess("settings", "edit")} />
         )}
 
         {/* TAB: CUSTOMERS */}
@@ -3076,6 +3530,17 @@ export default function AdminPage() {
                               >
                                 <EyeIcon />
                               </button>
+                              {canAccess("customers", "edit") && (
+                                <button
+                                  type="button"
+                                  className="saas-action-icon-btn"
+                                  title="Give Personal Offer Code"
+                                  aria-label={`Give Offer Code to ${c.name}`}
+                                  onClick={() => setOfferPresetCustomer({ id: c.id, name: c.name, email: c.email })}
+                                >
+                                  <TagIcon />
+                                </button>
+                              )}
                               {canAccess("customers", "delete") && (
                                 <button
                                   type="button"
@@ -3102,6 +3567,21 @@ export default function AdminPage() {
                 onSizeChange={(size) => setTableSize("customers", size)}
               />
             </div>
+
+            <PromoOffersPanel
+              customers={customers}
+              canEdit={canAccess("customers", "edit") || canAccess("customers", "create") || canAccess("settings", "edit")}
+              canDelete={canAccess("customers", "delete") || canAccess("customers", "edit") || canAccess("settings", "edit")}
+              showToast={showToast}
+              askConfirm={askConfirm}
+              presetCustomer={offerPresetCustomer}
+              onClearPreset={() => setOfferPresetCustomer(null)}
+              refreshToken={offersRefreshTick}
+              onOffersChanged={() => {
+                setOffersRefreshTick((n) => n + 1);
+                reloadStorefront();
+              }}
+            />
           </div>
         )}
 
@@ -3730,6 +4210,25 @@ export default function AdminPage() {
               </div>
               </fieldset>
 
+              <DeliveryAreasPanel
+                canEdit={canAccess("settings", "edit")}
+                canDelete={canAccess("settings", "delete")}
+                showToast={showToast}
+              />
+
+              <PromoOffersPanel
+                customers={customers}
+                canEdit={canAccess("settings", "edit") || canAccess("customers", "edit")}
+                canDelete={canAccess("settings", "delete") || canAccess("customers", "edit")}
+                showToast={showToast}
+                askConfirm={askConfirm}
+                refreshToken={offersRefreshTick}
+                onOffersChanged={() => {
+                  setOffersRefreshTick((n) => n + 1);
+                  reloadStorefront();
+                }}
+              />
+
               {/* Card 3: Reset Storefront */}
               {canAccess("settings", "delete") && (
                 <div className="saas-card d-flex flex-wrap align-items-center justify-content-between gap-3">
@@ -4206,6 +4705,31 @@ export default function AdminPage() {
       )}
 
       {/* Add / Edit Item Modal (Scrollable with Fixed Footer) */}
+      <ImageStudio
+        mode="modal"
+        open={studioOpen}
+        onClose={() => setStudioOpen(false)}
+        images={pmImages}
+        max={4}
+        aiStatus={aiStatus}
+        showToast={showToast}
+        registerUpload={(u) => isUploadedMediaUrl(u) && sessionUploadsRef.current.add(u)}
+        discardUpload={async (u) => {
+          sessionUploadsRef.current.delete(u);
+          await api.deleteUploadedMedia(u).catch(() => {});
+        }}
+        onUse={(urls) => {
+          pmImages
+            .filter((u) => !urls.includes(u) && sessionUploadsRef.current.has(u))
+            .forEach((u) => {
+              sessionUploadsRef.current.delete(u);
+              api.deleteUploadedMedia(u).catch(() => {});
+            });
+          setPmImages(urls.slice(0, 4));
+          setProdFormError("");
+        }}
+      />
+
       {prodModalOpen && (
         <>
           <div
@@ -4287,7 +4811,7 @@ export default function AdminPage() {
                         />
                       </div>
 
-                      <div className="col-6 col-sm-4">
+                      <div className="col-6 col-sm-3">
                         <label className="saas-field-label" htmlFor="pmCategory">
                           Category *
                         </label>
@@ -4308,7 +4832,7 @@ export default function AdminPage() {
                           ))}
                         </select>
                       </div>
-                      <div className="col-6 col-sm-4">
+                      <div className="col-6 col-sm-3">
                         <label className="saas-field-label" htmlFor="pmVariety">
                           Variety *
                         </label>
@@ -4332,7 +4856,7 @@ export default function AdminPage() {
                           )}
                         </select>
                       </div>
-                      <div className="col-6 col-sm-2">
+                      <div className="col-4 col-sm-2">
                         <label className="saas-field-label" htmlFor="pmPrice">
                           Price (₹)
                         </label>
@@ -4346,7 +4870,27 @@ export default function AdminPage() {
                           onChange={(e) => setPmPrice(e.target.value)}
                         />
                       </div>
-                      <div className="col-6 col-sm-2">
+                      <div className="col-4 col-sm-2">
+                        <label className="saas-field-label" htmlFor="pmOfferPercent">
+                          Offer (%)
+                        </label>
+                        <input
+                          id="pmOfferPercent"
+                          type="number"
+                          min="0"
+                          max="90"
+                          className="form-control saas-input"
+                          placeholder="0"
+                          value={pmOfferPercent}
+                          onChange={(e) => setPmOfferPercent(e.target.value)}
+                        />
+                        {Number(pmOfferPercent) > 0 && Number(pmPrice) > 0 && (
+                          <small className="text-danger fw-semibold" style={{ fontSize: "0.7rem" }}>
+                            Sale: ₹{getEffectivePrice({ price: pmPrice, offerPercent: pmOfferPercent })}
+                          </small>
+                        )}
+                      </div>
+                      <div className="col-4 col-sm-2">
                         <label className="saas-field-label" htmlFor="pmUnit">
                           Unit
                         </label>
@@ -4410,21 +4954,95 @@ export default function AdminPage() {
                         </select>
                       </div>
 
+                      <div className="col-12">
+                        <AiContentPanel
+                          showToast={showToast}
+                          facts={{
+                            name: pmName || pmLocalName,
+                            category: (categories.find((c) => c.id === pmCategory) || {}).name || pmCategory,
+                            unit: pmUnit,
+                            price: pmPrice,
+                            cut: pmCutDefault === "raw" ? "Raw / Semi-Cleaned" : "Cleaned & Ready"
+                          }}
+                          onApply={(c) => {
+                            if (!pmName.trim() && c.title) setPmName(c.title);
+                            if (c.description) setPmDesc(c.description);
+                            setPmSeo({
+                              shortDescription: c.shortDescription || "",
+                              seoTitle: c.seoTitle || "",
+                              metaDescription: c.metaDescription || "",
+                              keywords: (c.seoKeywords || []).join(", "),
+                              imageAlt: c.imageAlt || "",
+                              tags: (c.tags || []).join(", "),
+                              faqs: c.faqs || []
+                            });
+                          }}
+                        />
+                      </div>
+                      <div className="col-12">
+                        <ProductSeoFields seo={pmSeo} onChange={setPmSeo} />
+                      </div>
+                      <div className="col-12 col-md-6">
+                        <label className="saas-field-label" htmlFor="pmStatus">
+                          Listing Status
+                        </label>
+                        <select
+                          id="pmStatus"
+                          className="form-select saas-input"
+                          value={pmStatus}
+                          onChange={(e) => setPmStatus(e.target.value)}
+                        >
+                          <option value="active">Active — visible &amp; orderable</option>
+                          <option value="draft">Draft — hidden from customers</option>
+                          <option value="archived">Archived — hidden from customers</option>
+                        </select>
+                      </div>
+                      <div className="col-12 col-md-6">
+                        <label className="saas-field-label" htmlFor="pmStock">
+                          Stock Available ({pmUnit || "units"})
+                        </label>
+                        <input
+                          id="pmStock"
+                          type="number"
+                          min="0"
+                          step="1"
+                          inputMode="numeric"
+                          className="form-control saas-input"
+                          placeholder="Blank = not tracked"
+                          value={pmStock}
+                          onChange={(e) => setPmStock(e.target.value)}
+                        />
+                        <small style={{ color: "var(--text-muted)" }}>
+                          Orders reduce this automatically. At 0 the item shows “Sold out”.
+                        </small>
+                      </div>
+
                       {/* Upload Up to 3 Images */}
                       <div className="col-12">
                         <div className="p-3 rounded-4 border" style={{ background: "var(--cream-card)" }}>
                           <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
                             <div>
-                              <strong className="small text-dark">Upload Item Images * (Min 1, Max 3)</strong>
+                              <strong className="small text-dark">Upload Item Images * (Min 1, Max 4)</strong>
                               <span
                                 className="badge rounded-pill ms-1"
                                 id="pmImgCountBadge"
                                 style={{ background: "var(--crimson)", color: "#ffffff" }}
                               >
-                                {pmImages.length} / 3
+                                {pmImages.length} / 4
                               </span>
                             </div>
-                            <div>
+                            <div className="d-flex gap-2 flex-wrap">
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold"
+                                id="openImageStudioBtn"
+                                onClick={() => {
+                                  api.aiStatus().then(setAiStatus).catch(() => setAiStatus({ enabled: false, images: false }));
+                                  setStudioOpen(true);
+                                }}
+                              >
+                                Image Studio
+                              </button>
                               <label
                                 className="btn btn-sm btn-dark rounded-pill px-3 fw-semibold mb-0"
                                 htmlFor="pmImagesUpload"
@@ -4445,7 +5063,7 @@ export default function AdminPage() {
                           <div className="d-flex flex-wrap gap-2" id="pmUploadedImagesGrid">
                             {!pmImages.length ? (
                               <small className="text-muted py-2">
-                                No images uploaded yet. Upload 1 to 3 product photos.
+                                No images uploaded yet. Upload 1 to 4 product photos.
                               </small>
                             ) : (
                               pmImages.map((src, idx) => (
@@ -4492,14 +5110,28 @@ export default function AdminPage() {
                         </div>
                       </div>
 
-                      {/* Upload Max 1 Video */}
+                      {/* Upload Optional Max 2 Videos */}
                       <div className="col-12">
                         <div className="p-3 rounded-4 border" style={{ background: "var(--cream-card)" }}>
                           <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
                             <div>
-                              <strong className="small text-dark">Upload Item Video (Max 1)</strong>
+                              <strong className="small text-dark">Upload Item Videos (Optional, Max 2)</strong>
+                              <span
+                                className="badge rounded-pill ms-1"
+                                id="pmVidCountBadge"
+                                style={{
+                                  background: pmVideos.length > 0 ? "#15803d" : "#64748b",
+                                  color: "#ffffff"
+                                }}
+                              >
+                                {pmVideos.length} / 2
+                              </span>
                               <small className="text-muted d-block" id="pmVideoStatusText">
-                                {pmVideoStatus}
+                                {pmVideoUploading
+                                  ? "Uploading video(s) to database..."
+                                  : pmVideos.length
+                                  ? `${pmVideos.length} video(s) attached & ready (max 2)`
+                                  : "Optional — upload up to 2 short seafood catch or prep videos"}
                               </small>
                             </div>
                             <div className="d-flex gap-2">
@@ -4508,57 +5140,75 @@ export default function AdminPage() {
                                 htmlFor="pmVideoUpload"
                                 style={{ cursor: "pointer" }}
                               >
-                                Upload Video
+                                {pmVideoUploading ? "Uploading..." : "+ Upload Videos"}
                               </label>
                               <input
                                 type="file"
                                 id="pmVideoUpload"
                                 accept="video/*"
+                                multiple
                                 className="d-none"
                                 onChange={handleProductVideoUpload}
                               />
-                              {pmVideoUrl && (
-                                <button
-                                  type="button"
-                                  className="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold"
-                                  id="pmDeleteVideoBtn"
-                                  onClick={() => {
-                                    const removedVid = pmVideoUrl;
-                                    askConfirm({
-                                      title: "Remove Product Video?",
-                                      message: "Are you sure you want to remove this video from the item and database storage?",
-                                      confirmLabel: "OK, Remove",
-                                      onConfirm: async () => {
-                                        const wasTemp = sessionUploadsRef.current.has(removedVid);
-                                        sessionUploadsRef.current.delete(removedVid);
-                                        setPmVideoUrl("");
-                                        setPmVideoStatus("No video uploaded yet");
-                                        if (pmId && !wasTemp) {
-                                          await api.updateProduct(pmId, { video: "" }).catch(() => {});
-                                          await reloadStorefront();
-                                        }
-                                        if (removedVid && isUploadedMediaUrl(removedVid)) {
-                                          await api.deleteUploadedMedia(removedVid).catch(() => {});
-                                        }
-                                        showToast("Product video removed");
-                                      }
-                                    });
-                                  }}
-                                >
-                                  Delete Video
-                                </button>
-                              )}
                             </div>
                           </div>
-                          {pmVideoUrl && (
-                            <video
-                              id="pmVideoPreview"
-                              src={resolveAssetUrl(pmVideoUrl)}
-                              controls
-                              playsInline
-                              className="w-100 rounded-3"
-                              style={{ maxHeight: "190px", background: "#0b0e12" }}
-                            />
+                          {!pmVideos.length ? (
+                            <small className="text-muted d-block py-1">
+                              No videos uploaded yet (optional, up to 2 videos allowed).
+                            </small>
+                          ) : (
+                            <div className="row g-2" id="pmVideoPreview">
+                              {pmVideos.map((vidSrc, idx) => (
+                                <div key={`${vidSrc}-${idx}`} className="col-12 col-sm-6">
+                                  <div className="position-relative border rounded-3 p-1 bg-white">
+                                    <video
+                                      src={resolveAssetUrl(vidSrc)}
+                                      controls
+                                      playsInline
+                                      className="w-100 rounded-2"
+                                      style={{ maxHeight: "150px", background: "#0b0e12" }}
+                                    />
+                                    <div className="d-flex align-items-center justify-content-between px-1 pt-1">
+                                      <small className="fw-semibold text-muted">Video #{idx + 1}</small>
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-danger rounded-pill py-0 px-2"
+                                        style={{ fontSize: "0.72rem" }}
+                                        onClick={() => {
+                                          const removedVid = vidSrc;
+                                          const nextVideos = pmVideos.filter((_, i) => i !== idx);
+                                          askConfirm({
+                                            title: "Remove Product Video?",
+                                            message: `Remove Video #${idx + 1} from this product?`,
+                                            confirmLabel: "OK, Remove",
+                                            onConfirm: async () => {
+                                              const wasTemp = sessionUploadsRef.current.has(removedVid);
+                                              sessionUploadsRef.current.delete(removedVid);
+                                              setPmVideos(nextVideos);
+                                              if (pmId && !wasTemp) {
+                                                await api
+                                                  .updateProduct(pmId, {
+                                                    video: nextVideos[0] || "",
+                                                    videos: nextVideos
+                                                  })
+                                                  .catch(() => {});
+                                                await reloadStorefront();
+                                              }
+                                              if (removedVid && isUploadedMediaUrl(removedVid)) {
+                                                await api.deleteUploadedMedia(removedVid).catch(() => {});
+                                              }
+                                              showToast("Product video removed");
+                                            }
+                                          });
+                                        }}
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
                           )}
                         </div>
                       </div>
@@ -4726,12 +5376,46 @@ export default function AdminPage() {
                           </div>
                           <small className="text-muted">
                             Joined:{" "}
-                            {custDetailModal.customer.createdAt
-                              ? new Date(custDetailModal.customer.createdAt).toLocaleDateString()
-                              : "Registered Member"}
+                            {formatShortDate(custDetailModal.customer.createdAt, "Registered Member")}
                           </small>
                         </div>
                       </div>
+                    </div>
+                  )}
+
+                  {custDetailModal.customer && Array.isArray(custDetailModal.offers) && (
+                    <div className="mb-3">
+                      <div className="d-flex align-items-center justify-content-between mb-2">
+                        <h4 className="h6 fw-bold mb-0">
+                          Personal Offer Codes ({custDetailModal.offers.length})
+                        </h4>
+                        {canAccess("customers", "edit") && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold"
+                            onClick={() => {
+                              const c = custDetailModal.customer;
+                              closeCustomerDetailModal();
+                              setOfferPresetCustomer({ id: c.id, name: c.name, email: c.email });
+                            }}
+                          >
+                            + Assign Offer Code
+                          </button>
+                        )}
+                      </div>
+                      {custDetailModal.offers.length > 0 ? (
+                        <div className="d-flex flex-wrap gap-2">
+                          {custDetailModal.offers.map((of) => (
+                            <span key={of.id} className="badge rounded-pill text-bg-danger px-3 py-2">
+                              {of.code} &bull; {of.discountPercent}% OFF {of.active ? "" : "(Paused)"}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="small text-muted">
+                          No personal offer codes assigned to this customer yet.
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -4762,7 +5446,7 @@ export default function AdminPage() {
                                 <div className="fw-bold" style={{ color: "var(--crimson)" }}>
                                   #{o.id}
                                 </div>
-                                <small className="text-muted">{o.createdAtLabel || ""}</small>
+                                <small className="text-muted">{formatOrderDate(o)}</small>
                               </td>
                               <td>
                                 <small>
@@ -4780,7 +5464,7 @@ export default function AdminPage() {
                                   disabled={!canAccess("orders", "edit")}
                                   onChange={(e) => handleOrderStatusChange(o.id, e.target.value)}
                                 >
-                                  {["Pending", "Packed on Ice", "Out for Delivery", "Delivered"].map((st) => (
+                                  {["Pending", "Packed on Ice", "Out for Delivery", "Delivered", "Cancelled"].map((st) => (
                                     <option key={st} value={st}>
                                       {st}
                                     </option>
@@ -4878,9 +5562,15 @@ export default function AdminPage() {
                       </label>
                       <input
                         id="umEmailInput"
+                        name="kpk_portal_staff_field"
                         type="email"
                         className="form-control saas-input"
                         placeholder="staff@example.com"
+                        autoComplete="new-password"
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        data-bwignore="true"
+                        data-form-type="other"
                         required={!umId}
                         readOnly={Boolean(umId)}
                         value={umEmail}
@@ -4907,13 +5597,11 @@ export default function AdminPage() {
                       <label className="saas-field-label" htmlFor="umPasswordInput">
                         {umId ? "Reset Password (Optional)" : "Portal Password *"}
                       </label>
-                      <input
+                      <SecretInput
                         id="umPasswordInput"
-                        type="password"
                         className="form-control saas-input"
                         placeholder={umId ? "Leave blank to keep existing password" : "Minimum 6 characters"}
                         required={!umId}
-                        autoComplete="new-password"
                         value={umPassword}
                         onChange={(e) => setUmPassword(e.target.value)}
                       />
@@ -5228,6 +5916,117 @@ export default function AdminPage() {
           <div className="modal-backdrop fade show saas-error-popover-backdrop" onClick={closeErrorPopover} />
         </>
       )}
+
+      {/* Signed-in Admin / Staff Change Password Modal */}
+      {pwdModalOpen && (
+        <>
+          <div
+            className="modal fade show d-block"
+            id="adminChangePasswordModal"
+            tabIndex="-1"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) closePwdModal();
+            }}
+          >
+            <div className="modal-dialog modal-dialog-centered modal-sm">
+              <div className="modal-content rounded-4 border-0 shadow-lg overflow-hidden">
+                <div
+                  className="modal-header text-white py-3"
+                  style={{ background: "linear-gradient(135deg, #11151d 0%, var(--crimson-dark) 100%)" }}
+                >
+                  <div>
+                    <h4 className="h6 fw-bold mb-0 text-white">Change Password</h4>
+                    <small style={{ color: "#e5d3b3", fontSize: "0.72rem" }}>
+                      {adminSession.email}
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-close btn-close-white"
+                    aria-label="Close"
+                    onClick={closePwdModal}
+                  />
+                </div>
+                <form autoComplete="off" onSubmit={handleAdminChangePasswordSubmit}>
+                  <div className="modal-body p-4 d-flex flex-column gap-3">
+                    <div>
+                      <label className="form-label small fw-semibold mb-1" htmlFor="curAdminPassInput">
+                        Current Password / Passcode
+                      </label>
+                      <SecretInput
+                        id="curAdminPassInput"
+                        className="form-control form-control-sm rounded-3"
+                        placeholder="Enter current password"
+                        required
+                        value={curAdminPass}
+                        onChange={(e) => setCurAdminPass(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label small fw-semibold mb-1" htmlFor="newAdminPassInput">
+                        New Password
+                      </label>
+                      <SecretInput
+                        id="newAdminPassInput"
+                        className="form-control form-control-sm rounded-3"
+                        placeholder="Min 6 characters"
+                        minLength={6}
+                        required
+                        value={newAdminPass}
+                        onChange={(e) => setNewAdminPass(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label small fw-semibold mb-1" htmlFor="confirmAdminPassInput">
+                        Confirm New Password
+                      </label>
+                      <SecretInput
+                        id="confirmAdminPassInput"
+                        className="form-control form-control-sm rounded-3"
+                        placeholder="Re-enter new password"
+                        minLength={6}
+                        required
+                        value={confirmAdminPass}
+                        onChange={(e) => setConfirmAdminPass(e.target.value)}
+                      />
+                    </div>
+                    {adminChangeMismatch && (
+                      <small className="fw-semibold" style={{ color: "var(--crimson)", fontSize: "0.76rem" }}>
+                        New password and confirm password do not match.
+                      </small>
+                    )}
+                    {pwdError && (
+                      <small className="fw-semibold" style={{ color: "var(--crimson)", fontSize: "0.76rem" }}>
+                        {pwdError}
+                      </small>
+                    )}
+                  </div>
+                  <div className="modal-footer bg-light border-0 py-2 px-3 d-flex justify-content-end gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary rounded-3 px-3 fw-semibold"
+                      onClick={closePwdModal}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={pwdBusy || adminChangeMismatch}
+                      className="saas-btn-purple py-1 px-3"
+                      style={{ fontSize: "0.82rem" }}
+                    >
+                      {pwdBusy ? "Updating..." : "Update Password"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
+          <div className="modal-backdrop fade show" onClick={closePwdModal} />
+        </>
+      )}
     </div>
   );
 }
@@ -5315,6 +6114,14 @@ function SparklesIcon() {
   return (
     <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2">
       <path d="M12 3l1.9 5.8L20 10.5l-6.1 1.7L12 18l-1.9-5.8L4 10.5l6.1-1.7L12 3z" />
+    </svg>
+  );
+}
+
+function ChartIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
     </svg>
   );
 }
@@ -5555,6 +6362,14 @@ function ShieldUsersIcon() {
       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
       <circle cx="12" cy="10" r="2.5" />
       <path d="M8.5 16c.8-1.5 2.1-2.2 3.5-2.2s2.7.7 3.5 2.2" />
+    </svg>
+  );
+}
+
+function KeyLockIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
     </svg>
   );
 }

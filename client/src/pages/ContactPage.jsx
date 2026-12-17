@@ -152,7 +152,7 @@ export default function ContactPage() {
                   <strong style={{ color: "var(--obsidian)" }}>Email:</strong> {brand.email}
                 </p>
                 <a
-                  href={`https://wa.me/${brand.whatsappNumber || "918608608292"}?text=Hello%20MarinaMarket%20Fish%20Market!`}
+                  href={`https://wa.me/${brand.whatsappNumber || "918925189720"}?text=Hello%20MarinaMarket%20Fish%20Market!`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-whatsapp"
