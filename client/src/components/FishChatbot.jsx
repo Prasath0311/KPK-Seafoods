@@ -5,6 +5,7 @@ import { useStore } from "../context/StoreContext";
 import { resolveAssetUrl } from "../utils/assetUrl";
 import { getEffectivePrice, hasProductOffer } from "../utils/pricing";
 import { getVisitorId } from "../utils/tracker";
+import { WhatsAppLink } from "./WhatsAppConfirmModal";
 
 const CHAT_STORAGE_KEY = "MarinaMarket_chat_history_v1";
 
@@ -204,18 +205,17 @@ export default function FishChatbot() {
   return (
     <>
       <div id="MarinaMarket-floating-dock" className="floating-support-dock">
-        <a
+        <WhatsAppLink
           className="whatsapp-fab"
-          href={`https://wa.me/${brand.whatsappNumber || "918925189720"}?text=Hello%20MarinaMarket%20Fish%20Market!%20I%20would%20like%20to%20order%20fresh%20seafood.`}
-          target="_blank"
-          rel="noopener noreferrer"
+          text="Hello MarinaMarket Fish Market! I would like to order fresh seafood."
+          contextLabel="Floating WhatsApp Support"
           title="Chat on WhatsApp"
-          aria-label="Chat on WhatsApp"
+          ariaLabel="Chat on WhatsApp"
         >
           <svg viewBox="0 0 24 24" width="25" height="25" fill="currentColor" aria-hidden="true">
             <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.93.56 3.82 1.62 5.44L2 22l4.8-1.69a9.87 9.87 0 0 0 5.24 1.5h.01c5.45 0 9.9-4.45 9.9-9.91S17.5 2 12.04 2zm5.77 14.07c-.24.68-1.42 1.3-1.97 1.38-.51.08-1.15.11-1.85-.11-.43-.14-.98-.32-1.68-.62-2.96-1.28-4.9-4.27-5.05-4.47-.15-.2-1.2-1.6-1.2-3.06 0-1.45.76-2.16 1.03-2.46.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.24.59.84 2.04.91 2.19.08.15.13.33.03.53-.1.2-.15.33-.3.51-.15.18-.31.4-.45.54-.15.15-.3.31-.13.61.18.3.78 1.28 1.67 2.08 1.15 1.03 2.12 1.35 2.42 1.5.3.15.48.13.66-.08.18-.2.75-.88.95-1.18.2-.3.4-.25.67-.15.27.1 1.74.82 2.04.97.3.15.5.22.57.35.08.12.08.73-.16 1.41z" />
           </svg>
-        </a>
+        </WhatsAppLink>
 
         <button
           type="button"

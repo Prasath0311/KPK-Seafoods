@@ -11,6 +11,7 @@ import MobileMenuDrawer from "./components/MobileMenuDrawer";
 import SearchModal from "./components/SearchModal";
 import SmilingFishCursor from "./components/SmilingFishCursor";
 import ToastMessage from "./components/ToastMessage";
+import { WhatsAppConfirmModal } from "./components/WhatsAppConfirmModal";
 import { StoreProvider, useStore } from "./context/StoreContext";
 import HomePage from "./pages/HomePage";
 
@@ -105,6 +106,7 @@ function AppShell() {
           <SmilingFishCursor />
         </>
       )}
+      <WhatsAppConfirmModal />
       <ToastMessage />
     </>
   );

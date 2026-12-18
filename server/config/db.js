@@ -55,7 +55,7 @@ async function initSchema() {
       subname TEXT NOT NULL DEFAULT 'Fish Market',
       tagline TEXT NOT NULL DEFAULT 'Fresh. Healthy. Delicious.',
       logo TEXT NOT NULL DEFAULT '/assets/images/kpk-logo.webp',
-      phone TEXT NOT NULL DEFAULT '+91 86086 08292',
+      phone TEXT NOT NULL DEFAULT '+91 89251 89720',
       email TEXT NOT NULL DEFAULT 'support@MarinaMarket.in',
       address TEXT NOT NULL DEFAULT '89/20, Arunachallam St, Chintadripet, Chennai, Greater Chennai, Tamil Nadu 600002',
       whatsapp_number TEXT NOT NULL DEFAULT '918925189720',

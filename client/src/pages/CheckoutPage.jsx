@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { api, getAuthToken } from "../api/client";
 import { useStore } from "../context/StoreContext";
+import { WhatsAppLink } from "../components/WhatsAppConfirmModal";
 import { bind3DTilt, refreshScrollReveals } from "../utils/animations";
 import { resolveAssetUrl } from "../utils/assetUrl";
 import { formatOrderDate } from "../utils/dateFormat";
@@ -239,7 +240,7 @@ export default function CheckoutPage() {
                           id="payPhone"
                           type="tel"
                           className="form-control rounded-3"
-                          placeholder="+91 86086 08292"
+                          placeholder="+91 89251 89720"
                           required
                           value={payPhone}
                           onChange={(e) => setPayPhone(e.target.value)}
@@ -628,7 +629,15 @@ export default function CheckoutPage() {
                 className="p-3 rounded-3 mb-4 small"
                 style={{ background: "var(--cream-card)", border: "1px solid var(--border-light)" }}
               >
-                Need instant delivery updates? Message our hub on WhatsApp at <strong>{brand.phone}</strong>.
+                Need instant delivery updates? Message our hub on WhatsApp at{" "}
+                <WhatsAppLink
+                  text={`Hello MarinaMarket! I would like instant delivery updates for order ${confirmedOrder?.id || ""}.`}
+                  contextLabel={confirmedOrder?.id ? `Order ${confirmedOrder.id} Updates` : "Delivery Updates on WhatsApp"}
+                  style={{ color: "var(--obsidian)", fontWeight: 700, textDecoration: "underline" }}
+                >
+                  {brand.phone}
+                </WhatsAppLink>
+                .
               </div>
               <div className="d-flex justify-content-center flex-wrap gap-2">
                 <Link to="/shop" className="btn-primary-brand">

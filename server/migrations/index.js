@@ -392,5 +392,21 @@ module.exports = [
       ALTER TABLE promo_offers ADD COLUMN IF NOT EXISTS valid_days INTEGER NULL;
       CREATE INDEX IF NOT EXISTS idx_promo_offers_valid_until ON promo_offers (valid_until);
     `
+  },
+  {
+    id: "012_whatsapp_8925189720",
+    sql: `
+      UPDATE brand_settings
+      SET whatsapp_number = '918925189720',
+          updated_at = NOW()
+      WHERE regexp_replace(COALESCE(whatsapp_number, ''), '\\D', '', 'g') LIKE '%8608608292%'
+         OR COALESCE(BTRIM(whatsapp_number), '') = '';
+
+      UPDATE brand_settings
+      SET phone = '+91 89251 89720',
+          updated_at = NOW()
+      WHERE regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') LIKE '%8608608292%'
+         OR COALESCE(BTRIM(phone), '') = '';
+    `
   }
 ];

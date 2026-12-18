@@ -158,7 +158,7 @@ async function seedIfEmpty() {
     await query(
       `INSERT INTO users (name, email, phone, pincode, password_hash, role, provider, is_super_admin)
        VALUES ($1,$2,$3,$4,$5,$6,$7,TRUE)`,
-      ["Store Administrator", adminEmail, "+91 86086 08292", "600002", passHash, "admin", "local"]
+      ["Store Administrator", adminEmail, "+91 89251 89720", "600002", passHash, "admin", "local"]
     );
   } else {
     await query("UPDATE users SET is_super_admin = TRUE WHERE role = 'admin' AND is_super_admin = FALSE");
@@ -171,7 +171,7 @@ async function seedIfEmpty() {
     await query(
       `INSERT INTO users (name, email, phone, pincode, password_hash, role, provider)
        VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      ["Priya Sundar", demoMemberEmail, "+91 86086 08292", "600002", memberHash, "customer", "local"]
+      ["Priya Sundar", demoMemberEmail, "+91 89251 89720", "600002", memberHash, "customer", "local"]
     );
   }
 }

@@ -2,6 +2,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/StoreContext";
 import { resolveAssetUrl } from "../utils/assetUrl";
+import { WhatsAppLink } from "./WhatsAppConfirmModal";
 
 export default function Footer() {
   const { storefront, activePage } = useStore();
@@ -28,17 +29,16 @@ export default function Footer() {
                 <p className="mb-4" style={{ color: "rgba(247,238,222,0.85)", fontSize: "0.94rem" }}>
                   We're here to help you with all your fresh seafood needs.
                 </p>
-                <a
+                <WhatsAppLink
                   className="btn-whatsapp"
-                  href={`https://wa.me/${brand.whatsappNumber || "918925189720"}?text=Hello%20MarinaMarket%20Fish%20Market!`}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  text="Hello MarinaMarket Fish Market!"
+                  contextLabel="Chat with Us on WhatsApp"
                 >
                   <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
                     <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.93.56 3.82 1.62 5.44L2 22l4.8-1.69a9.87 9.87 0 0 0 5.24 1.5h.01c5.45 0 9.9-4.45 9.9-9.91S17.5 2 12.04 2zm5.77 14.07c-.24.68-1.42 1.3-1.97 1.38-.51.08-1.15.11-1.85-.11-.43-.14-.98-.32-1.68-.62-2.96-1.28-4.9-4.27-5.05-4.47-.15-.2-1.2-1.6-1.2-3.06 0-1.45.76-2.16 1.03-2.46.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.24.59.84 2.04.91 2.19.08.15.13.33.03.53-.1.2-.15.33-.3.51-.15.18-.31.4-.45.54-.15.15-.3.31-.13.61.18.3.78 1.28 1.67 2.08 1.15 1.03 2.12 1.35 2.42 1.5.3.15.48.13.66-.08.18-.2.75-.88.95-1.18.2-.3.4-.25.67-.15.27.1 1.74.82 2.04.97.3.15.5.22.57.35.08.12.08.73-.16 1.41z" />
                   </svg>
                   Chat on WhatsApp <span>&rarr;</span>
-                </a>
+                </WhatsAppLink>
               </div>
 
               <div className="d-none d-lg-flex col-lg-1 justify-content-center">

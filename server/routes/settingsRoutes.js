@@ -31,6 +31,10 @@ router.put("/", requireAnyPermission([["settings", "edit"], ["ticker", "edit"]])
 
     const existing = await query("SELECT * FROM brand_settings WHERE key = 'default' LIMIT 1");
     const cur = existing.rows[0] || DEFAULT_BRAND;
+    const rawWa = b.whatsappNumber !== undefined ? String(b.whatsappNumber).replace(/\D+/g, "") : "";
+    const nextWhatsapp = rawWa
+      ? (rawWa.length === 10 ? `91${rawWa}` : rawWa)
+      : (cur.whatsapp_number || DEFAULT_BRAND.whatsappNumber);
 
     const updated = await query(
       `INSERT INTO brand_settings (key, name, subname, tagline, logo, phone, email, address, whatsapp_number, free_delivery_min, ticker_slides)
@@ -41,6 +45,7 @@ router.put("/", requireAnyPermission([["settings", "edit"], ["ticker", "edit"]])
          phone = EXCLUDED.phone,
          email = EXCLUDED.email,
          address = EXCLUDED.address,
+         whatsapp_number = EXCLUDED.whatsapp_number,
          free_delivery_min = EXCLUDED.free_delivery_min,
          ticker_slides = EXCLUDED.ticker_slides,
          updated_at = NOW()
@@ -53,7 +58,7 @@ router.put("/", requireAnyPermission([["settings", "edit"], ["ticker", "edit"]])
         b.phone !== undefined ? String(b.phone).trim() : cur.phone,
         b.email !== undefined ? String(b.email).trim() : cur.email,
         b.address !== undefined ? String(b.address).trim() : cur.address,
-        cur.whatsapp_number || DEFAULT_BRAND.whatsappNumber,
+        nextWhatsapp,
         freeMin,
         JSON.stringify(slides)
       ]

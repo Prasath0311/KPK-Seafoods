@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { api } from "../api/client";
 import { useStore } from "../context/StoreContext";
 import { bind3DTilt, refreshScrollReveals } from "../utils/animations";
+import { WhatsAppLink } from "../components/WhatsAppConfirmModal";
 
 export default function ContactPage() {
   const { storefront, showToast } = useStore();
@@ -94,7 +95,7 @@ export default function ContactPage() {
                       id="cPhone"
                       type="tel"
                       className="form-control rounded-3"
-                      placeholder="+91 86086 08292"
+                      placeholder="+91 89251 89720"
                       required
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
@@ -151,14 +152,13 @@ export default function ContactPage() {
                 <p className="mb-4" style={{ fontSize: "0.94rem", color: "var(--text-muted)" }}>
                   <strong style={{ color: "var(--obsidian)" }}>Email:</strong> {brand.email}
                 </p>
-                <a
-                  href={`https://wa.me/${brand.whatsappNumber || "918925189720"}?text=Hello%20MarinaMarket%20Fish%20Market!`}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <WhatsAppLink
+                  text="Hello MarinaMarket Fish Market!"
+                  contextLabel="Contact Support on WhatsApp"
                   className="btn-whatsapp"
                 >
                   Chat on WhatsApp &rarr;
-                </a>
+                </WhatsAppLink>
               </div>
 
               <div className="surface-card card-3d p-4 p-lg-5 reveal-stagger" id="policies">

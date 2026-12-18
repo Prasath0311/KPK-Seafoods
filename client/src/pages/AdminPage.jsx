@@ -326,6 +326,7 @@ export default function AdminPage() {
   const [setStoreName, setSetStoreName] = useState("MarinaMarket");
   const [setTagline, setSetTagline] = useState("");
   const [setPhone, setSetPhone] = useState("");
+  const [setWhatsappNumber, setSetWhatsappNumber] = useState("918925189720");
   const [setFreeMin, setSetFreeMin] = useState("499");
   const [setEmail, setSetEmail] = useState("");
   const [setAddress, setSetAddress] = useState("");
@@ -520,6 +521,7 @@ export default function AdminPage() {
     setSetStoreName(brand.name || "MarinaMarket");
     setSetTagline(brand.tagline || "");
     setSetPhone(brand.phone || "");
+    setSetWhatsappNumber(brand.whatsappNumber || "918925189720");
     setSetFreeMin(String(brand.freeDeliveryMin || 499));
     setSetEmail(brand.email || "");
     setSetAddress(brand.address || "");
@@ -1518,6 +1520,7 @@ export default function AdminPage() {
           name: setStoreName.trim() || "MarinaMarket",
           tagline: setTagline.trim(),
           phone: setPhone.trim(),
+          whatsappNumber: setWhatsappNumber.trim() || "918925189720",
           email: setEmail.trim(),
           address: setAddress.trim(),
           freeDeliveryMin: freeMin
@@ -4103,7 +4106,20 @@ export default function AdminPage() {
                     />
                   </div>
 
-                  <div className="col-12 col-md-5">
+                  <div className="col-12 col-md-4">
+                    <label className="saas-field-label" htmlFor="setWhatsapp">
+                      WhatsApp Number
+                    </label>
+                    <input
+                      id="setWhatsapp"
+                      type="text"
+                      className="form-control saas-input"
+                      placeholder="918925189720"
+                      value={setWhatsappNumber}
+                      onChange={(e) => setSetWhatsappNumber(e.target.value)}
+                    />
+                  </div>
+                  <div className="col-12 col-md-8">
                     <label className="saas-field-label" htmlFor="setTagline">
                       Brand Tagline / Store Timings
                     </label>
@@ -4116,7 +4132,7 @@ export default function AdminPage() {
                       onChange={(e) => setSetTagline(e.target.value)}
                     />
                   </div>
-                  <div className="col-12 col-md-7">
+                  <div className="col-12">
                     <label className="saas-field-label" htmlFor="setAddress">
                       Store Address
                     </label>

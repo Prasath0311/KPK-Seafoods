@@ -4,7 +4,7 @@ const DEFAULT_BRAND = {
   subname: "Fish Market",
   tagline: "Fresh. Healthy. Delicious.",
   logo: "/assets/images/kpk-logo.webp",
-  phone: "+91 86086 08292",
+  phone: "+91 89251 89720",
   email: "support@MarinaMarket.in",
   address: "89/20, Arunachallam St, Chintadripet, Chennai, Greater Chennai, Tamil Nadu 600002",
   whatsappNumber: "918925189720",
@@ -402,7 +402,7 @@ const SEED_ORDERS = [
   {
     id: "KPK-842109",
     customer: "Priya Sundar",
-    phone: "+91 86086 08292",
+    phone: "+91 89251 89720",
     address: "42 West Masi St, Chintadripet, Chennai - 600002",
     pincode: "600002",
     items: [

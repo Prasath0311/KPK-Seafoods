@@ -16,7 +16,7 @@ const FALLBACK_BRAND = {
   subname: "Fish Market",
   tagline: "Fresh. Healthy. Delicious.",
   logo: "/assets/images/kpk-logo.webp",
-  phone: "+91 86086 08292",
+  phone: "+91 89251 89720",
   email: "support@MarinaMarket.in",
   address: "89/20, Arunachallam St, Chintadripet, Chennai, Greater Chennai, Tamil Nadu 600002",
   whatsappNumber: "918925189720",
@@ -140,7 +140,17 @@ export function StoreProvider({ children }) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   const [toast, setToast] = useState({ visible: false, msg: "", actionLabel: "", onAction: null });
+  const [whatsappPrompt, setWhatsappPrompt] = useState(null);
   const toastTimerRef = useRef(null);
+
+  const openWhatsAppConfirm = useCallback(({ url, label = "Chat on WhatsApp", number = "", message = "" } = {}) => {
+    if (!url) return;
+    setWhatsappPrompt({ url, label, number, message });
+  }, []);
+
+  const closeWhatsAppConfirm = useCallback(() => {
+    setWhatsappPrompt(null);
+  }, []);
 
   const persistCart = useCallback((nextCart, explicitToken = "") => {
     cartRef.current = nextCart;
@@ -571,7 +581,10 @@ export function StoreProvider({ children }) {
       openSearch,
       toast,
       showToast,
-      hideToast
+      hideToast,
+      whatsappPrompt,
+      openWhatsAppConfirm,
+      closeWhatsAppConfirm
     }),
     [
       storefront,
@@ -604,7 +617,10 @@ export function StoreProvider({ children }) {
       openSearch,
       toast,
       showToast,
-      hideToast
+      hideToast,
+      whatsappPrompt,
+      openWhatsAppConfirm,
+      closeWhatsAppConfirm
     ]
   );
 

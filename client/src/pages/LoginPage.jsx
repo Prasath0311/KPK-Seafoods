@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, getAuthToken } from "../api/client";
 import SecretInput from "../components/SecretInput";
+import { WhatsAppLink } from "../components/WhatsAppConfirmModal";
 import { useStore } from "../context/StoreContext";
 import { bind3DTilt, refreshScrollReveals } from "../utils/animations";
 import { resolveAssetUrl } from "../utils/assetUrl";
@@ -19,7 +20,7 @@ function orderBadgeClass(st) {
 
 export default function LoginPage() {
   const { storefront, user, setAuthSession, logoutUser, addToCart, openCart, showToast } = useStore();
-  const { products, brand } = storefront;
+  const { products } = storefront;
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -846,7 +847,6 @@ export default function LoginPage() {
                       <ProfileOrderCard
                         order={trackedOrder}
                         products={products}
-                        brand={brand}
                         isTrackingOpen
                         onToggleTrack={() => setTrackedOrder(null)}
                         onReorder={handleReorder}
@@ -881,7 +881,6 @@ export default function LoginPage() {
                           key={o.id}
                           order={o}
                           products={products}
-                          brand={brand}
                           isTrackingOpen={selectedTrackOrderId === o.id}
                           onToggleTrack={() => handleSelectOrderForTracking(o)}
                           onReorder={handleReorder}
@@ -1422,12 +1421,10 @@ export default function LoginPage() {
   );
 }
 
-function ProfileOrderCard({ order, products, brand, isTrackingOpen = false, onToggleTrack, onReorder }) {
+function ProfileOrderCard({ order, products, isTrackingOpen = false, onToggleTrack, onReorder }) {
   const activeStageIdx = Math.max(0, TRACK_STAGES.indexOf(order.status));
   const items = Array.isArray(order.items) ? order.items : [];
-  const whatsappText = encodeURIComponent(
-    `Hello MarinaMarket! I would like live tracking for my order ${order.id} (${order.status}).`
-  );
+  const whatsappMessage = `Hello MarinaMarket! I would like live tracking for my order ${order.id} (${order.status}).`;
 
   return (
     <article
@@ -1555,15 +1552,14 @@ function ProfileOrderCard({ order, products, brand, isTrackingOpen = false, onTo
         </small>
         <div className="d-flex align-items-center gap-2" onClick={(e) => e.stopPropagation()}>
           {isTrackingOpen && (
-            <a
-              href={`https://wa.me/${(brand && brand.whatsappNumber) || "918925189720"}?text=${whatsappText}`}
-              target="_blank"
-              rel="noopener noreferrer"
+            <WhatsAppLink
+              text={whatsappMessage}
+              contextLabel={`Track Order ${order.id}`}
               className="btn btn-sm btn-outline-success rounded-pill px-2 py-0 fw-semibold"
               style={{ fontSize: "0.74rem" }}
             >
               Track on WhatsApp
-            </a>
+            </WhatsAppLink>
           )}
           <button
             type="button"

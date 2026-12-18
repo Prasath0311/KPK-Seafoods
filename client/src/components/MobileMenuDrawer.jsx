@@ -2,6 +2,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/StoreContext";
 import { resolveAssetUrl } from "../utils/assetUrl";
+import { WhatsAppLink } from "./WhatsAppConfirmModal";
 
 const NAV_ITEMS = [
   { to: "/home", key: "home", label: "Home" },
@@ -83,15 +84,14 @@ export default function MobileMenuDrawer() {
             >
               {user && user.name ? `My Profile (${user.name})` : "User Login / Account"}
             </Link>
-            <a
-              href={`https://wa.me/${brand.whatsappNumber || "918925189720"}?text=Hello%20MarinaMarket!`}
-              target="_blank"
-              rel="noopener noreferrer"
+            <WhatsAppLink
+              text="Hello MarinaMarket!"
+              contextLabel="WhatsApp Support"
               className="btn-whatsapp w-100 justify-content-center py-2"
               style={{ fontSize: "0.84rem" }}
             >
               WhatsApp Support
-            </a>
+            </WhatsAppLink>
           </div>
         </div>
       </div>

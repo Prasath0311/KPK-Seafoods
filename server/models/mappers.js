@@ -1,3 +1,9 @@
+function normalizeWhatsappDigits(value, fallback = "918925189720") {
+  const digits = String(value || "").replace(/\D+/g, "");
+  if (!digits) return fallback;
+  return digits.length === 10 ? `91${digits}` : digits;
+}
+
 function mapBrand(row) {
   if (!row) return null;
   return {
@@ -8,7 +14,7 @@ function mapBrand(row) {
     phone: row.phone,
     email: row.email,
     address: row.address,
-    whatsappNumber: row.whatsapp_number,
+    whatsappNumber: normalizeWhatsappDigits(row.whatsapp_number),
     freeDeliveryMin: Number(row.free_delivery_min) || 499,
     tickerSlides: Array.isArray(row.ticker_slides) ? row.ticker_slides : []
   };
